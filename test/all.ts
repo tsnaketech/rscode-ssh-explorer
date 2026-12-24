@@ -12,9 +12,9 @@ const step = async (n: string, f: () => unknown) => { try { await f(); console.l
 const B = '/home/tester/essai';
 async function main() {
   for (const f of ['known', 'known2']) fs.rmSync('/tmp/t/' + f, { force: true });
-  const asked: string[] = []; let pw: (string | undefined)[] = [];
+  const asked: string[] = [], lost: string[] = []; let pw: (string | undefined)[] = [];
   const askpass = new Askpass();
-  const pool = new Pool({ askpass, settings: () => ({ sshPath: 'ssh', configFile: '/tmp/t/config', timeout: 5 }), log: () => {}, changed: () => {},
+  const pool = new Pool({ askpass, settings: () => ({ sshPath: 'ssh', configFile: '/tmp/t/config', timeout: 5 }), log: () => {}, changed: () => {}, lost: h => lost.push(h),
     ask: async (h, p) => { asked.push(h + '|' + p); return /yes\/no/.test(p) ? 'yes' : pw.shift(); } });
   await step('config', () => {
     assert.deepEqual(readHosts('/tmp/t/config').map(h => h.name), ['Cle', 'autre', 'mdp', 'rebond', 'mort']);
@@ -82,7 +82,7 @@ async function main() {
   });
   await step('hôte injoignable', () => assert.rejects(pool.get('mort'), /refused/));
   await step('coupure puis reconnexion', async () => {
-    const live = await (pool as any).live.get('Cle'); const slow = pool.exec('Cle', 'sleep 0.1'); live.proc.kill('SIGKILL'); await assert.rejects(s.stat('/')); await slow;
+    const live = await (pool as any).live.get('Cle'); const slow = pool.exec('Cle', 'sleep 0.1'); live.proc.kill('SIGKILL'); await assert.rejects(s.stat('/')); await slow; assert.deepEqual(lost, ['Cle']); // et pas « mdp », quitté volontairement
     assert(isDir(await (await pool.get('Cle')).stat('/')));
   });
   await step('redirection de port', async () => {

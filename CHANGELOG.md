@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- New: when the connection drops, or a remote window is reopened without it, a dialog offers to reconnect or to return to a local window. `SSH: Reconnect` does it later.
+- Fixed: a remote folder restored by RSCode could stay disconnected.
+
 ## 0.5.0
 
 - Connecting no longer offers the server's workspaces. They are listed under their host in the Remote Explorer, next to recent folders, with the same actions.

@@ -22,6 +22,8 @@ Connecting opens no folder. Pick one later with the usual **Open Folder** button
 
 Disconnecting closes the host's folder, tabs, terminals and ports, and returns to a local window.
 
+If the connection drops, or when a remote window is reopened without it, a dialog offers to reconnect or to return to a local window. Cancel keeps everything open: `SSH: Reconnect` restores the connection later. A silent network loss takes up to 45 seconds to detect.
+
 ## Terminals and ports
 
 While connected, the `+` button, the Terminal menu and the shortcut open a terminal on the server. For one on your machine: `SSH: Open Local Terminal`.

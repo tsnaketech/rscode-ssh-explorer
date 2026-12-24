@@ -11,6 +11,7 @@
   "cmd.addHost": "Ajouter un hôte…",
   "cmd.openConfig": "Ouvrir la configuration SSH",
   "cmd.refresh": "Actualiser",
+  "cmd.reconnect": "Se reconnecter",
   "cmd.disconnect": "Se déconnecter",
   "cmd.forget": "Retirer des dossiers récents",
   "cmd.log": "Afficher le journal",

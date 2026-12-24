@@ -27,6 +27,8 @@ Les fichiers `.code-workspace` de votre dossier personnel distant (trois niveaux
 
 Se déconnecter ferme le dossier, les onglets, les terminaux et les ports de l'hôte, et revient à une fenêtre locale.
 
+Si la connexion est perdue, ou quand une fenêtre distante est rouverte sans elle, une boîte de dialogue propose de se reconnecter ou de revenir en local. Annuler laisse tout ouvert : `SSH: Se reconnecter` rétablit la connexion plus tard. Une coupure réseau silencieuse est détectée en 45 secondes environ.
+
 ## Terminal et ports
 
 Tant que vous êtes connecté, le bouton `+`, le menu Terminal et le raccourci ouvrent un terminal du serveur. Pour un terminal de votre poste : `SSH: Ouvrir un terminal local`.

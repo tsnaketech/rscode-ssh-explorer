@@ -11,6 +11,7 @@
   "cmd.addHost": "Add Host…",
   "cmd.openConfig": "Open SSH Configuration",
   "cmd.refresh": "Refresh",
+  "cmd.reconnect": "Reconnect",
   "cmd.disconnect": "Disconnect",
   "cmd.forget": "Remove from Recent Folders",
   "cmd.log": "Show Log",

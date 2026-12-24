@@ -11,6 +11,7 @@ import { setTranslator, t } from './i18n';
 import { findWorkspaces, parseVirtual, planWindow, virtualList, virtualPath } from './workspace';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
 
+/** Consigne pour la fenêtre suivante : se connecter à `host`, ou rester en local s'il est vide. */
 interface Pending { host: string; at: number }
 interface Recent { host: string; path: string }
 interface Forward { host: string; local: number; target: string; proc: ChildProcess }
@@ -33,6 +34,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     askpass, settings,
     log: s => out.appendLine(s),
     changed: () => { changed.fire(undefined); decorate.fire(undefined); status(); },
+    lost: (host, e) => { if (host === currentHost()) offer(host, e).catch(fail); },
     ask: async (host, prompt, hint) => {
       if (/\(yes\/no/i.test(prompt)) {
         const ok = await vscode.window.showWarningMessage(t('First connection to "{0}"', host), { modal: true, detail: prompt.replace(/\s*Are you sure[\s\S]*$/i, '') + '\n\n' + t('Only accept if this fingerprint really belongs to your server.') }, t('Trust'));
@@ -105,6 +107,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       autoPorts.add(h);
       for (const x of cfg().get<unknown[]>('forwardOnConnect', [])) {
         const p = parsePort(String(x));
+        if (p && forwards.some(f => f.host === h && f.local === p.local)) continue; // a survécu à la coupure
         if (p) startForward(h, p, true).catch(fail); else fail(new Error(t('Invalid port in settings: {0}', String(x))));
       }
     }
@@ -165,6 +168,9 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   async function openFolder(r: Recent, how: 'reuse' | 'new') {
     await remember(r);
+    await ctx.workspaceState.update('session', undefined);
+    // Lu par la fenêtre qui s'ouvre : ce dossier vient d'être demandé, elle se connecte sans question.
+    await ctx.globalState.update('pending', { host: r.host, at: Date.now() } satisfies Pending);
     const uri = toUri(r.host, r.path);
     await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: how === 'new', forceReuseWindow: how === 'reuse' });
   }
@@ -220,6 +226,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     try { await link(host); }
     catch (e) { session = undefined; throw e; }
     finally { status(); }
+    await ctx.workspaceState.update('session', host);
     void scan(host);
   }
 
@@ -232,12 +239,49 @@ export function activate(ctx: vscode.ExtensionContext) {
     } catch (e) { out.appendLine(`[${host}] ${e instanceof Error ? e.message : e}`); }
   }
 
-  /** Reprend, dans la fenêtre vidée ou nouvelle, la connexion demandée dans la précédente. */
+  /** Connexion perdue, ou fenêtre rouverte sans elle : se reconnecter ou revenir en local. Annuler laisse tout ouvert. */
+  let offering = false;
+  async function offer(host: string, e?: unknown) {
+    if (offering) return;
+    offering = true;
+    try {
+      const again = t('Reconnect'), local = t('Return to Local');
+      for (;;) {
+        const a = await vscode.window.showWarningMessage(t('Disconnected from {0}', host), { modal: true, detail: e instanceof Error ? e.message : undefined }, again, local);
+        if (a === local) return await disconnect({ k: 'host', host: { name: host } });
+        if (a !== again) return;
+        try { return await reconnect(host); } catch (x) { e = x; }
+      }
+    } finally { offering = false; }
+  }
+  async function reconnect(host = currentHost()) {
+    if (!host) return;
+    if (!pool.connected(host)) autoPorts.delete(host);
+    await link(host);
+    status();
+    // L'explorateur a pu garder une erreur de lecture.
+    if (folders().length) await vscode.commands.executeCommand('workbench.files.action.refreshFilesExplorer');
+  }
+
+  /** Au démarrage : suit la connexion demandée dans la fenêtre précédente, ou propose de rétablir celle d'une fenêtre rouverte. */
   async function resume() {
-    const p = ctx.globalState.get<Pending>('pending');
-    if (!p || folders().length) return;
-    await ctx.globalState.update('pending', undefined);
-    if (Date.now() - p.at < 30_000) await attach(p.host);
+    const p = ctx.globalState.get<Pending>('pending'), open = folders().find(f => f.uri.scheme === SCHEME)?.uri;
+    const host = open && hostOf(open), asked = !!p && Date.now() - p.at < 30_000;
+    if (p && (host ? host === p.host : !folders().length)) await ctx.globalState.update('pending', undefined);
+    if (!host) {
+      if (folders().length) return;
+      if (asked) return p.host ? attach(p.host) : void await ctx.workspaceState.update('session', undefined);
+      const last = ctx.workspaceState.get<string>('session');
+      if (last) { session = last; status(); await offer(last); }
+      return;
+    }
+    try {
+      if (asked && host === p.host) return void await link(host);
+      // L'éditeur se connecte parfois de lui-même, en lisant le dossier.
+      await new Promise(ok => setTimeout(ok, 2000));
+      if (pool.busy(host)) return void await pool.get(host);
+    } catch (e) { return offer(host, e); }
+    if (currentHost() === host) await offer(host);
   }
 
   async function connect(n: Node | undefined, how: 'reuse' | 'new') {
@@ -263,16 +307,20 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (dirty.length) {
       const save = t('Save and Disconnect');
       if (await vscode.window.showWarningMessage(t('Unsaved files on {0}: {1}', host, dirty.length), { modal: true }, save) !== save) return;
-      for (const d of dirty) if (!(await d.save())) throw new Error(t('{0} could not be saved. Still connected.', d.uri.path));
+      for (const d of dirty) if (!(await d.save())) throw new Error(t('{0} could not be saved. Nothing was closed.', d.uri.path));
     }
     for (const f of forwards.filter(f => f.host === host)) f.proc.kill();
     for (const [term, h] of terminals) if (h === host) term.dispose();
     await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(x => mine((x.input as { uri?: vscode.Uri } | undefined)?.uri)));
     autoPorts.delete(host);
     if (session === host) session = undefined;
+    await ctx.workspaceState.update('session', undefined);
     await pool.disconnect(host);
     const all = folders();
-    if (mine(vscode.workspace.workspaceFile) || (all.length && all.every(f => mine(f.uri)))) await vscode.commands.executeCommand('workbench.action.closeFolder');
+    if (mine(vscode.workspace.workspaceFile) || (all.length && all.every(f => mine(f.uri)))) {
+      await ctx.globalState.update('pending', { host: '', at: Date.now() } satisfies Pending);
+      await vscode.commands.executeCommand('workbench.action.closeFolder');
+    }
     else for (const f of all.filter(f => mine(f.uri)).reverse()) { const i = folders().findIndex(x => x.uri.toString() === f.uri.toString()); if (i >= 0) vscode.workspace.updateWorkspaceFolders(i, 1); }
     status();
   }
@@ -417,6 +465,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   async function menu() {
     const h = currentHost();
     const items: (vscode.QuickPickItem & { cmd?: string })[] = [
+      ...(h && !pool.connected(h) ? [{ label: '$(debug-restart) ' + t('Reconnect to {0}', h), cmd: 'reconnect' }] : []),
       { label: '$(arrow-right) ' + t('Connect in Current Window…'), cmd: 'connect' }, { label: '$(empty-window) ' + t('Connect in New Window…'), cmd: 'connectNew' },
       ...(h ? [{ label: '$(folder-opened) ' + t('Open a remote folder…'), cmd: 'openFolder' }] : []),
       { label: '$(terminal) ' + t('Open Remote Terminal'), cmd: 'terminal' },
@@ -503,7 +552,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     cmd('sameHost', () => { const name = currentHost(); return name ? connect({ k: 'host', host: { name } }, 'new') : connect(undefined, 'new'); }),
     cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward), cmd('stopForward', (f?: Forward) => f?.proc.kill()),
     cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => { changed.fire(undefined); for (const h of new Set([...hosts().map(h => h.name), currentHost()])) if (h && pool.connected(h)) void scan(h); }),
-    cmd('disconnect', disconnect),
+    cmd('disconnect', disconnect), cmd('reconnect', () => reconnect()),
     cmd('forget', n => setRecents(recents().filter(r => r.host !== n?.r?.host || r.path !== n?.r?.path))), cmd('log', () => out.show()),
   );
   status();

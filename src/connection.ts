@@ -11,6 +11,8 @@ export interface Deps {
   ask(host: string, prompt: string, hint: string): Promise<string | undefined>;
   log(s: string): void;
   changed(): void;
+  /** Connexion perdue sans que personne ne l'ait demandé. */
+  lost(host: string, e: Error): void;
 }
 const RETRY_AFTER = 20_000;
 
@@ -31,6 +33,8 @@ export class Pool {
   constructor(private d: Deps) {}
 
   connected(host: string) { return this.up.has(host); }
+  /** Connexion établie ou en cours. */
+  busy(host: string) { return this.live.has(host); }
 
   /** Les mots de passe restent en mémoire, le temps de la session, pour ne pas les redemander. */
   private asker(host: string): Ask {
@@ -102,7 +106,7 @@ export class Pool {
       sftp.fail(e);
       if (mine && this.live.get(host) !== mine) return;
       this.live.delete(host);
-      if (this.up.delete(host)) { this.d.log(t('Disconnected from {0}', host)); this.d.changed(); }
+      if (this.up.delete(host)) { this.d.log(t('Disconnected from {0}', host)); this.d.changed(); this.d.lost(host, e); }
     });
     try { await Promise.race([sftp.ready, exit.then(e => { throw e; })]); }
     catch (e) { proc.kill(); throw e; }
@@ -129,5 +133,6 @@ export class Pool {
     l?.proc.kill();
   }
 
-  dispose() { for (const p of this.procs) p.kill(); this.secrets.clear(); }
+  // Vidée d'abord : fermer la fenêtre n'est pas une perte de connexion.
+  dispose() { this.live.clear(); for (const p of this.procs) p.kill(); this.secrets.clear(); }
 }

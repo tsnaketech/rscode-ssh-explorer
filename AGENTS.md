@@ -32,4 +32,4 @@ Network modules must not import `vscode`, so that they can be tested without an 
 - Passwords never reach the disk or the log. On Windows, keep `KbdInteractiveAuthentication=no`: the prompt helper is a `.cmd` and must not receive text chosen by the server.
 - Never touch WSL, container or Remote - SSH windows of other editors (`planWindow`).
 - Never pass a remote `.code-workspace` to `vscode.openFolder`, and never add a second `rssh://` folder: RSCode crashes. Use `virtualPath`.
-- Connecting opens and offers nothing. Disconnecting never reconnects by itself.
+- Connecting opens and offers nothing. Disconnecting never reconnects by itself. A lost connection asks: reconnect or return to local (`offer`).
