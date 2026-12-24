@@ -1,0 +1,25 @@
+name: Publish to Open VSX
+# Started by hand, once the GitHub release exists: Actions > Publish to Open VSX > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to publish, for example v0.5.2
+        required: true
+        type: string
+permissions: {}
+jobs:
+  # Trusted publishing: Open VSX recognizes this file, publish.yml, so do not rename it. No token is stored.
+  open-vsx:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: pnpm/action-setup@v6
+        with: { version: 10 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern rscode-ssh-explorer.vsix
+        env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.tag }}' }
+      - run: pnpm dlx ovsx@1 publish rscode-ssh-explorer.vsix --trusted-publishing
