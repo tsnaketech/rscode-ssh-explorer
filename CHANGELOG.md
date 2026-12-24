@@ -1,0 +1,51 @@
+# Changelog
+
+## 0.4.2
+
+- Fixed: WSL and container windows of other editors could be closed by mistake.
+- Fixed: forwarded ports stayed open after a crash of the editor.
+
+## 0.4.0
+
+- While connected, New Terminal, Split, the terminal shortcut and the profile list open a terminal on the server. Local terminals stay available.
+- A password already typed for the connection is reused by terminals.
+- New: ports forwarded on connect, New Window on Active Host, Settings.
+
+## 0.3.5
+
+- Workspaces opened by RSCode itself (recent list, restored window, file created by VS Code Remote - SSH) are reopened through this extension instead of crashing.
+
+## 0.3.4
+
+- Fixed: opening a remote `.code-workspace` crashed RSCode. Its folders are now shown together under one remote folder.
+- Fixed: the remote terminal could fail to start when a remote folder was open.
+- A broken remote workspace restored at startup is closed automatically.
+- Removed "Add Remote Folder to Workspace", which hit the same RSCode limitation.
+
+## 0.3.3
+
+- Status bar item uses the same blue as the buttons of the default themes.
+
+## 0.3.2
+
+- While connected, the built-in Open Folder button, menu and shortcut browse the server, as in VS Code.
+
+## 0.3.1
+
+- Status bar item back to the VS Code blue (#0078D4) while connected.
+
+## 0.3.0
+
+- Connecting no longer asks for a folder. Remote `.code-workspace` files are offered when there are some.
+- Disconnecting closes the remote folder, tabs, terminals and ports, and never reconnects by itself.
+- Connected icon drawn in green, new status bar color (#E8743F).
+
+## 0.2.0
+
+- Orange status bar item while connected, green connected hosts.
+- Arrow icon for connecting in the current window, tooltips on hosts and folders.
+- English and French, following the editor language.
+
+## 0.1.0
+
+- First version.

@@ -1,0 +1,362 @@
+{
+  "name": "rscode-ssh-explorer",
+  "displayName": "%name%",
+  "description": "%description%",
+  "version": "0.4.2",
+  "publisher": "tsnaketech",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "rscode",
+    "ssh",
+    "sftp",
+    "remote",
+    "vscodium",
+    "port forwarding"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onFileSystem:rssh"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sshRscode",
+          "title": "%view.container%",
+          "icon": "$(remote-explorer)"
+        }
+      ]
+    },
+    "views": {
+      "sshRscode": [
+        {
+          "id": "sshRscode.hosts",
+          "name": "SSH",
+          "icon": "$(remote-explorer)"
+        },
+        {
+          "id": "sshRscode.ports",
+          "name": "%view.ports%",
+          "icon": "$(plug)",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "sshRscode.hosts",
+        "contents": "%welcome.hosts%"
+      },
+      {
+        "view": "sshRscode.ports",
+        "contents": "%welcome.ports%"
+      }
+    ],
+    "commands": [
+      {
+        "command": "sshRscode.menu",
+        "title": "%cmd.menu%",
+        "category": "SSH",
+        "icon": "$(remote)"
+      },
+      {
+        "command": "sshRscode.connect",
+        "title": "%cmd.connect%",
+        "category": "SSH",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "sshRscode.openFolder",
+        "title": "%cmd.openFolder%",
+        "category": "SSH",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "sshRscode.connectNew",
+        "title": "%cmd.connectNew%",
+        "category": "SSH",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "sshRscode.terminal",
+        "title": "%cmd.terminal%",
+        "category": "SSH",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "sshRscode.search",
+        "title": "%cmd.search%",
+        "category": "SSH",
+        "icon": "$(search)"
+      },
+      {
+        "command": "sshRscode.forward",
+        "title": "%cmd.forward%",
+        "category": "SSH",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sshRscode.stopForward",
+        "title": "%cmd.stopForward%",
+        "category": "SSH",
+        "icon": "$(close)"
+      },
+      {
+        "command": "sshRscode.addHost",
+        "title": "%cmd.addHost%",
+        "category": "SSH",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sshRscode.openConfig",
+        "title": "%cmd.openConfig%",
+        "category": "SSH",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "sshRscode.refresh",
+        "title": "%cmd.refresh%",
+        "category": "SSH",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sshRscode.disconnect",
+        "title": "%cmd.disconnect%",
+        "category": "SSH",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "sshRscode.forget",
+        "title": "%cmd.forget%",
+        "category": "SSH",
+        "icon": "$(close)"
+      },
+      {
+        "command": "sshRscode.log",
+        "title": "%cmd.log%",
+        "category": "SSH"
+      },
+      {
+        "command": "sshRscode.localTerminal",
+        "title": "%cmd.localTerminal%",
+        "category": "SSH"
+      },
+      {
+        "command": "sshRscode.sameHost",
+        "title": "%cmd.sameHost%",
+        "category": "SSH"
+      },
+      {
+        "command": "sshRscode.settings",
+        "title": "%cmd.settings%",
+        "category": "SSH"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "sshRscode.addHost",
+          "when": "view == sshRscode.hosts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sshRscode.openConfig",
+          "when": "view == sshRscode.hosts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sshRscode.refresh",
+          "when": "view == sshRscode.hosts",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sshRscode.forward",
+          "when": "view == sshRscode.ports",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "sshRscode.connect",
+          "when": "viewItem =~ /^(host|recent)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "sshRscode.connectNew",
+          "when": "viewItem =~ /^(host|recent)/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sshRscode.terminal",
+          "when": "viewItem =~ /^(host|recent)/",
+          "group": "inline@3"
+        },
+        {
+          "command": "sshRscode.openFolder",
+          "when": "viewItem =~ /^host/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "sshRscode.search",
+          "when": "viewItem =~ /^(host|recent)/",
+          "group": "2_tools"
+        },
+        {
+          "command": "sshRscode.forward",
+          "when": "viewItem =~ /^host/",
+          "group": "2_tools"
+        },
+        {
+          "command": "sshRscode.disconnect",
+          "when": "viewItem == host.on",
+          "group": "3_end"
+        },
+        {
+          "command": "sshRscode.forget",
+          "when": "viewItem == recent",
+          "group": "3_end"
+        },
+        {
+          "command": "sshRscode.stopForward",
+          "when": "viewItem == port",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "sshRscode.forget",
+          "when": "false"
+        },
+        {
+          "command": "sshRscode.stopForward",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "%name%",
+      "properties": {
+        "sshRscode.sshPath": {
+          "type": "string",
+          "default": "ssh",
+          "scope": "machine",
+          "description": "%config.sshPath%"
+        },
+        "sshRscode.configFile": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "%config.configFile%"
+        },
+        "sshRscode.connectTimeout": {
+          "type": "number",
+          "default": 15,
+          "minimum": 1,
+          "scope": "machine",
+          "description": "%config.connectTimeout%"
+        },
+        "sshRscode.forwardOnConnect": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "%config.forwardOnConnect%"
+        }
+      }
+    },
+    "colors": [
+      {
+        "id": "sshRscode.connectedForeground",
+        "description": "%color.connected%",
+        "defaults": {
+          "dark": "#73C991",
+          "light": "#2E7D32",
+          "highContrast": "#73C991",
+          "highContrastLight": "#2E7D32"
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "workbench.colorCustomizations": {
+        "statusBarItem.warningBackground": "#297AA0",
+        "statusBarItem.warningForeground": "#FFFFFF",
+        "statusBarItem.warningHoverBackground": "#2B7DA3",
+        "statusBarItem.warningHoverForeground": "#FFFFFF",
+        "[Light 2026]": {
+          "statusBarItem.warningBackground": "#0069CC",
+          "statusBarItem.warningForeground": "#FFFFFF",
+          "statusBarItem.warningHoverBackground": "#0063C1",
+          "statusBarItem.warningHoverForeground": "#FFFFFF"
+        },
+        "[Dark Modern]": {
+          "statusBarItem.warningBackground": "#0078D4",
+          "statusBarItem.warningForeground": "#FFFFFF",
+          "statusBarItem.warningHoverBackground": "#026EC1",
+          "statusBarItem.warningHoverForeground": "#FFFFFF"
+        },
+        "[Light Modern]": {
+          "statusBarItem.warningBackground": "#005FB8",
+          "statusBarItem.warningForeground": "#FFFFFF",
+          "statusBarItem.warningHoverBackground": "#0258A8",
+          "statusBarItem.warningHoverForeground": "#FFFFFF"
+        }
+      }
+    },
+    "resourceLabelFormatters": [
+      {
+        "scheme": "rssh",
+        "authority": "*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "workspaceSuffix": "SSH"
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js",
+    "test": "esbuild test/all.ts --bundle --platform=node --format=cjs --outfile=dist/test.js && bun dist/test.js",
+    "package": "pnpm run build && vsce package --no-dependencies -o rscode-ssh-explorer.vsix"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  },
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
+  "icon": "media/icon.png",
+  "l10n": "./l10n",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tsnaketech/rscode-ssh-explorer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tsnaketech/rscode-ssh-explorer/issues"
+  },
+  "homepage": "https://github.com/tsnaketech/rscode-ssh-explorer#readme"
+}

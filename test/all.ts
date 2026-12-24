@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import { Askpass } from '../src/askpass';
+import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
+import { named, parseVirtual, planWindow, readFolders, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
+import { Pool } from '../src/connection';
+import { Flag, isDir, isLink } from '../src/sftp';
+
+const step = async (n: string, f: () => unknown) => { try { await f(); console.log('ok   ' + n); } catch (e) { console.log('FAIL ' + n, e); process.exitCode = 1; } };
+const B = '/home/tester/essai';
+async function main() {
+  for (const f of ['known', 'known2']) fs.rmSync('/tmp/t/' + f, { force: true });
+  const asked: string[] = []; let pw: (string | undefined)[] = [];
+  const askpass = new Askpass();
+  const pool = new Pool({ askpass, settings: () => ({ sshPath: 'ssh', configFile: '/tmp/t/config', timeout: 5 }), log: () => {}, changed: () => {},
+    ask: async (h, p) => { asked.push(h + '|' + p); return /yes\/no/.test(p) ? 'yes' : pw.shift(); } });
+  await step('config', () => {
+    assert.deepEqual(readHosts('/tmp/t/config').map(h => h.name), ['Cle', 'autre', 'mdp', 'rebond', 'mort']);
+    for (const h of ['Cle', 'a@b:22', 'été', 'x--00', 'ok.fr']) { const e = encodeHost(h); assert.equal(e, e.toLowerCase()); assert.equal(decodeHost(e), h); }
+    assert.throws(() => destination('-oProxyCommand=x')); assert.deepEqual(destination('u@h:22'), ['-p', '22', '--', 'u@h']);
+  });
+  await step('workspace', () => {
+    const f = readFolders('{ // c\n "folders": [{"path":"/opt/app"},{"path":"../services/"},{"path":".","name":"a/b"},{"uri":"vscode-remote://ssh-remote%2Bx/opt/app"},{"path":"C:\\\\x"},], /* http://x */ "settings": {"u":"http://a,}"} }', '/opt/ws/tout.code-workspace');
+    assert.deepEqual(f, [{ name: 'app', path: '/opt/app' }, { name: 'services', path: '/opt/services' }, { name: 'a-b', path: '/opt/ws' }, { name: 'app (2)', path: '/opt/app' }]);
+    assert.equal(sshRemoteHost('ssh-remote+serveur'), 'serveur'); assert.equal(sshRemoteHost('ssh-remote%2Bapp'), 'app'); assert.equal(sshRemoteHost('ssh-remote+' + Buffer.from('{"hostName":"Srv","user":"u"}').toString('hex')), 'u@Srv'); assert.equal(sshRemoteHost('wsl+Ubuntu'), undefined);
+    const l = named([{ path: '/opt/app', name: 'app' }, { path: '/srv/app', name: 'app' }]); assert.deepEqual(l.map(x => x.name), ['app', 'app (2)']); assert.deepEqual(JSON.parse(parseVirtual(virtualList('x', l) + '/app')!.file!), l);
+    const v = virtualPath('/opt/é.code-workspace');
+    assert.deepEqual(parseVirtual(v), { file: '/opt/é.code-workspace', folder: undefined, rest: '' }); assert.deepEqual(parseVirtual(v + '/app/a/b'), { file: '/opt/é.code-workspace', folder: 'app', rest: '/a/b' }); assert.equal(parseVirtual('/opt'), undefined);
+  });
+  await step('fenêtres : RSCode repris, WSL et conteneurs intacts', () => {
+    const f = (scheme: string, authority: string, path: string, fsPath = path) => ({ scheme, authority, path, fsPath, name: path.split('/').pop()! });
+    const vs = [f('vscode-remote', 'ssh-remote+app', '/opt/app'), f('vscode-remote', 'ssh-remote+app', '/opt/services')], file = { scheme: 'file', path: '/c:/Users/x/app.code-workspace' };
+    const w = (o: object) => planWindow({ rscode: false, windows: true, folders: [], ...o });
+    assert.deepEqual(w({ rscode: true, workspace: file, folders: vs }), { do: 'reopen', host: 'app', list: [{ name: 'app', path: '/opt/app' }, { name: 'services', path: '/opt/services' }] });
+    assert.equal(w({ rscode: true, folders: [f('vscode-remote', 'wsl+Ubuntu', '/home/x')] }).do, 'close');
+    assert.equal(w({ rscode: true, folders: [f('rssh', 'serveur', '/home/user')] }).do, 'nothing');
+    assert.equal(w({ rscode: true, folders: [f('file', '', '/c:/projet', 'c:\\projet')] }).do, 'nothing');
+    for (const [remoteName, a] of [['wsl', 'wsl+Ubuntu'], ['dev-container', 'dev-container+7b7d'], ['ssh-remote', 'ssh-remote+app'], ['codespaces', 'codespaces+x']]) {
+      assert.equal(w({ remoteName, folders: [f('vscode-remote', a, '/home/x')] }).do, 'nothing');
+      assert.equal(w({ remoteName, workspace: file, folders: [f('file', '', '/home/x', '\\home\\x')] }).do, 'nothing');
+    }
+    assert.equal(w({ folders: [f('vscode-remote', 'wsl+Ubuntu', '/home/x')] }).do, 'nothing');
+  });
+  await step('empreinte + clé', async () => { const s = await pool.get('Cle'); assert.equal(await s.realpath('.'), '/home/tester'); assert.match(asked[0], /fingerprint/); });
+  const s = await pool.get('Cle');
+  await pool.exec('Cle', `rm -rf ${B}; mkdir ${B}`);
+  await step('gros fichier 20 Mo', async () => {
+    const d = crypto.randomBytes(20_000_003); const t = Date.now();
+    await s.writeFile(B + '/gros', d, Flag.WRITE | Flag.CREAT | Flag.TRUNC); const r = await s.readFile(B + '/gros');
+    assert(d.equals(r)); console.log('     ' + (Date.now() - t) + ' ms');
+  });
+  await step('fichiers vide, 32768 octets et /proc', async () => {
+    for (const n of [0, 1, 32768, 65536]) { const d = crypto.randomBytes(n); await s.writeFile(B + '/p', d, 26); assert(d.equals(await s.readFile(B + '/p'))); }
+    assert.match((await s.readFile('/proc/version')).toString(), /Linux/);
+  });
+  await step('droits et liens conservés', async () => {
+    await pool.exec('Cle', `cd ${B} && echo long-contenu > a && chmod 750 a && ln -s a lien && mkdir -p d/e && echo x > d/e/f && ln -s /home/tester/.ssh d/danger`);
+    await s.writeFile(B + '/lien', Buffer.from('é'), Flag.WRITE | Flag.TRUNC);
+    assert.equal((await s.stat(B + '/a')).mode & 0o777, 0o750); assert(isLink(await s.lstat(B + '/lien'))); assert.equal((await s.readFile(B + '/a')).toString(), 'é');
+  });
+  await step('suppression sans suivre les liens', async () => { await s.remove(B + '/d', true); assert(isDir(await s.stat('/home/tester/.ssh'))); assert((await s.stat('/home/tester/.ssh/authorized_keys')).size > 0); await assert.rejects(s.stat(B + '/d'), { code: 2 }); });
+  await step('renommage', async () => { await s.writeFile(B + '/b', Buffer.from('b'), 26); await assert.rejects(s.rename(B + '/b', B + '/a')); await s.rename(B + '/b', B + '/a', true); assert.equal((await s.readFile(B + '/a')).toString(), 'b'); });
+  await step('500 entrées, noms spéciaux', async () => { await pool.exec('Cle', `mkdir ${B}/n && cd ${B}/n && touch $(seq 500) "l'é #%?"`); const l = await s.readdir(B + '/n'); assert.equal(l.length, 501); assert(l.some(e => e.name === "l'é #%?")); });
+  await step('droits refusés', () => assert.rejects(s.readFile('/etc/shadow'), { code: 3 }));
+  await step('exec, code retour et échappement', async () => { assert.deepEqual(await pool.exec('Cle', `printf %s ${shq("a'$(id)")}; exit 3`), { code: 3, out: "a'$(id)" }); });
+  await step('exec tronqué', async () => assert((await pool.exec('Cle', 'yes', 100000)).out.length >= 100000));
+  await step('ProxyJump', async () => assert.equal(await (await pool.get('rebond')).realpath('.'), '/home/tester'));
+  await step('mot de passe : erreur, reprise, mémoire', async () => {
+    pw = ['faux', "pa ss'w0rd"]; await pool.get('mdp'); assert.equal(pw.length, 0);
+    assert.equal((await pool.exec('mdp', 'echo ok')).out, 'ok\n'); // sans nouvelle question
+  });
+  await step('annulation', async () => {
+    await pool.disconnect('mdp'); const n = asked.length; pw = [];
+    await assert.rejects(pool.get('mdp')); assert.equal(asked.length, n); // pas de reconnexion toute seule
+    await assert.rejects(pool.get('mdp', true)); const m = asked.length; assert(m > n); await assert.rejects(pool.get('mdp')); assert.equal(asked.length, m);
+  });
+  await step('hôte injoignable', () => assert.rejects(pool.get('mort'), /refused/));
+  await step('coupure puis reconnexion', async () => {
+    const live = await (pool as any).live.get('Cle'); const slow = pool.exec('Cle', 'sleep 0.1'); live.proc.kill('SIGKILL'); await assert.rejects(s.stat('/')); await slow;
+    assert(isDir(await (await pool.get('Cle')).stat('/')));
+  });
+  await step('redirection de port', async () => {
+    const { proc, exit } = await pool.spawn('Cle', ['-s', '-o', 'ExitOnForwardFailure=yes', '-L', '127.0.0.1:18222:localhost:2222'], ['sftp']);
+    await new Promise(r => setTimeout(r, 1000));
+    const b = await new Promise<string>((ok, ko) => { const c = net.connect(18222, '127.0.0.1'); c.on('data', d => { ok(String(d)); c.destroy(); }); c.on('error', ko); });
+    assert.match(b, /^SSH-2/); proc.stdin!.destroy(); // comme si l'éditeur avait planté
+    await Promise.race([exit, new Promise((_, ko) => setTimeout(() => ko(new Error('la redirection survit')), 5000))]);
+  });
+  await step("jeton d'accès exigé", async () => {
+    const e = askpass.session(async () => 'secret'); const a = await new Promise<string>(ok => { const c = net.connect(e.env.RSSH_PIPE!); let o = ''; c.on('data', d => (o += d)); c.on('end', () => ok(o)); c.write(JSON.stringify({ t: 'x', s: e.env.RSSH_SESSION, p: '' }) + '\n'); }); assert.equal(a, '{"a":null}');
+  });
+  pool.dispose(); askpass.dispose();
+}
+main().then(() => process.exit(), e => { console.error(e); process.exit(1); });

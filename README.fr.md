@@ -1,0 +1,58 @@
+# SSH Explorer pour RSCode
+
+Travaillez sur des dossiers distants par SSH dans [RSCode](https://github.com/rokartur/rscode), sans rien installer sur le serveur.
+
+RSCode n'inclut pas, pour l'instant, la partie distante dont dépendent les extensions Remote - SSH : des extensions comme Open Remote - SSH ne peuvent donc pas s'y connecter. Celle-ci s'en passe : elle n'utilise que les API publiques et le programme `ssh` de votre poste. Elle devrait aussi fonctionner dans VSCodium et les autres éditeurs compatibles VS Code 1.90 ou plus récent.
+
+Code original, sans lien avec RSCode ni Microsoft.
+
+## Installation
+
+Palette de commandes (`Ctrl+Shift+P`), puis `Extensions: Install from VSIX…`.
+Il faut `ssh` sur votre poste et SFTP activé sur le serveur (c'est le cas par défaut avec OpenSSH).
+
+## Utilisation
+
+- Icône **Explorateur distant** : vos hôtes de `~/.ssh/config`, avec leurs dossiers récents.
+- **SSH** en bas à gauche : le menu complet, sur fond bleu quand vous êtes connecté. Tout est aussi dans la palette, catégorie `SSH`.
+- Terminal distant, recherche dans les fichiers, redirection de ports, ajout d'un hôte.
+
+`Include`, `ProxyJump`, l'agent SSH et `known_hosts` sont gérés par `ssh`. Les mots de passe restent en mémoire jusqu'à la fermeture de la fenêtre.
+
+## Connexion et déconnexion
+
+Se connecter n'ouvre aucun dossier. Choisissez-le ensuite avec le bouton **Open Folder** habituel de l'Explorateur : tant que vous êtes connecté, il parcourt le serveur. Si des fichiers `.code-workspace` existent dans votre dossier personnel distant (trois niveaux au plus), ils vous sont proposés.
+Se déconnecter ferme le dossier, les onglets, les terminaux et les ports de l'hôte, et revient à une fenêtre locale.
+
+## Terminal et ports
+
+Tant que vous êtes connecté, le bouton `+`, le menu Terminal et le raccourci ouvrent un terminal du serveur. Pour un terminal de votre poste : `SSH: Ouvrir un terminal local`.
+`sshRscode.forwardOnConnect` redirige des ports dès la connexion.
+
+## Fenêtres ouvertes par l'éditeur
+
+Les fenêtres WSL, conteneur et Remote - SSH ne sont pas modifiées. Dans RSCode, qui ne sait pas lire les workspaces créés par VS Code Remote - SSH, leurs dossiers sont rouverts par l'extension.
+
+## Couleurs et langue
+
+L'interface suit la langue de l'éditeur (français ou anglais). Pour changer les couleurs, modifiez `sshRscode.connectedForeground` et `statusBarItem.warningBackground` dans `workbench.colorCustomizations`. La seconde s'applique aussi aux autres avertissements de la barre d'état.
+
+## Fichiers créés
+
+Rien n'est installé sur le serveur : pas d'équivalent de `.vscode-server`. Sur votre poste, `ssh` ajoute l'empreinte du serveur à `known_hosts`, et un dossier temporaire `rssh-…` sert à la saisie des mots de passe tant que l'éditeur est ouvert.
+
+## Limites
+
+- Un `.code-workspace` à plusieurs dossiers apparaît comme un seul dossier qui les réunit. Ses réglages ne sont pas appliqués.
+- Les extensions (Python, Rust, etc.), Git et le débogueur ne tournent pas sur le serveur. Utilisez le terminal distant pour ces tâches.
+- La recherche intégrée ne parcourt pas les dossiers distants : utilisez `SSH: Rechercher dans les fichiers distants…`.
+- Un fichier est réécrit en place, ce qui conserve ses droits et ses liens. Si la connexion tombe pendant l'enregistrement, réenregistrez-le.
+- Avec un mot de passe, il est redemandé une fois à l'ouverture du dossier. Les terminaux le réutilisent. Une clé SSH l'évite.
+- Sous Windows, l'authentification interactive (code à usage unique) est désactivée, et le mot de passe n'a pas été testé. Préférez une clé ou l'agent SSH.
+
+## Développement
+
+    pnpm install
+    pnpm run package
+
+Tests, sous Linux et avec Bun, dans une machine jetable : `sudo sh test/server.sh start`, puis `pnpm test`.

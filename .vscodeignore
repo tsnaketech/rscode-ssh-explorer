@@ -1,0 +1,10 @@
+**
+!dist/extension.js
+!media/*.png
+!l10n/*.json
+!package.json
+!package.nls*.json
+!README.md
+!README.fr.md
+!CHANGELOG.md
+!LICENSE

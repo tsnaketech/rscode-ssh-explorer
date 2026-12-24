@@ -1,0 +1,23 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Check that the tag matches package.json
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - run: pnpm run package
+      - run: pnpm dlx ovsx@1 publish rscode-ssh-explorer.vsix
+        env: { OVSX_PAT: '${{ secrets.OVSX_PAT }}' }
+      - run: gh release create "$GITHUB_REF_NAME" rscode-ssh-explorer.vsix --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

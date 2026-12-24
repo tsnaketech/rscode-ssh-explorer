@@ -1,0 +1,57 @@
+# SSH Explorer for RSCode
+
+Work on remote folders over SSH in [RSCode](https://github.com/rokartur/rscode), with nothing to install on the server.
+
+RSCode does not currently include the remote support that Remote - SSH extensions rely on, so extensions such as Open Remote - SSH cannot connect there. This one does not need it: it uses public extension APIs only and the `ssh` program already on your machine. It should also run in VSCodium and other editors compatible with VS Code 1.90 or later.
+
+Original code, not affiliated with RSCode or Microsoft. [Lire en français](README.fr.md)
+
+## Features
+
+- **Remote Explorer** view with your `~/.ssh/config` hosts and recent folders. Connected hosts are green.
+- Open, edit, create, rename and delete remote files.
+- Remote terminal, text search and port forwarding.
+- Keys, SSH agent, `ProxyJump`, `Include` and `known_hosts` are handled by `ssh` itself.
+- English and French.
+
+## Connecting and disconnecting
+
+Connecting opens no folder. Pick one later with the usual **Open Folder** button in the Explorer: while connected, it browses the server. If your remote home folder holds `.code-workspace` files (up to three levels deep), they are offered.
+Disconnecting closes the host's folder, tabs, terminals and ports, and returns to a local window.
+
+## Terminals and ports
+
+While connected, the `+` button, the Terminal menu and the shortcut open a terminal on the server. For one on your machine: `SSH: Open Local Terminal`.
+`sshRscode.forwardOnConnect` forwards ports as soon as you connect.
+
+## Requirements
+
+`ssh` on your machine, and SFTP enabled on the server (the OpenSSH default).
+
+## Files created
+
+Nothing is installed on the server: there is no `.vscode-server` equivalent. On your machine, `ssh` adds the server fingerprint to `known_hosts`, and a temporary `rssh-…` folder handles password prompts while the editor is open.
+
+## Limitations
+
+- A `.code-workspace` with several folders appears as one folder that groups them. Its settings are not applied.
+- Language extensions, Git and debuggers do not run on the server. Use the remote terminal.
+- The built-in Search view does not cover remote folders. Run `SSH: Search in Remote Files…`.
+- Files are rewritten in place to keep permissions and links. If the connection drops during a save, save again.
+- Passwords stay in memory only. They are asked again when a folder opens and reused by terminals; a key avoids this.
+- On Windows, interactive authentication (one-time codes) is disabled and password sign-in is untested. Prefer a key.
+
+## Windows opened by the editor
+
+WSL, container and Remote - SSH windows are left alone. In RSCode, which cannot read workspaces created by VS Code Remote - SSH, their folders are reopened through this extension.
+
+## Colors
+
+Set `sshRscode.connectedForeground` and `statusBarItem.warningBackground` in `workbench.colorCustomizations`. The second one also applies to other status bar warnings.
+
+## Development
+
+    pnpm install
+    pnpm run package
+
+Tests, on Linux with Bun, in a throwaway machine: `sudo sh test/server.sh start`, then `pnpm test`.
