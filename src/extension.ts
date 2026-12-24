@@ -8,13 +8,13 @@ import { Askpass } from './askpass';
 import { decodeHost, defaultConfig, destination, encodeHost, readHosts, shq, type Host } from './config';
 import { Pool, sshArgs, type Settings } from './connection';
 import { setTranslator, t } from './i18n';
-import { parseVirtual, planWindow, virtualList, virtualPath } from './workspace';
+import { findWorkspaces, parseVirtual, planWindow, virtualList, virtualPath } from './workspace';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
 
 interface Pending { host: string; at: number }
 interface Recent { host: string; path: string }
 interface Forward { host: string; local: number; target: string; proc: ChildProcess }
-type Node = { k: 'host'; host: Host } | { k: 'recent'; r: Recent };
+type Node = { k: 'host'; host: Host } | { k: 'recent'; r: Recent } | { k: 'workspace'; host: string; file: string };
 
 export function activate(ctx: vscode.ExtensionContext) {
   setTranslator((m, ...a) => vscode.l10n.t(m, ...a));
@@ -47,6 +47,9 @@ export function activate(ctx: vscode.ExtensionContext) {
   const provider = new Provider(pool);
   const recents = () => ctx.globalState.get<Recent[]>('recents', []);
   const setRecents = async (r: Recent[]) => { await ctx.globalState.update('recents', r); changed.fire(undefined); };
+  /** Fichiers .code-workspace trouvés sur chaque hôte à la dernière connexion. */
+  const workspaces = () => ctx.globalState.get<Record<string, string[]>>('workspaces', {});
+  const link = (host: string) => vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Connecting to {0}…', host) }, () => pool.get(host, true));
   const fail = (e: unknown) => {
     const m = e instanceof Error ? e.message : String(e);
     out.appendLine(m);
@@ -133,7 +136,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   /** `local` : propose aussi de revenir au sélecteur de l'ordinateur, comme « Show Local » dans VS Code. */
   async function pickFolder(host: string, local = false): Promise<string | undefined> {
-    const sftp = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Connecting to {0}…', host) }, () => pool.get(host, true));
+    const sftp = await link(host);
     let dir = await sftp.realpath('.');
     for (;;) {
       const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { go?: string; open?: string; local?: boolean }>();
@@ -169,6 +172,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   /** Choix d'un dossier, dans un second temps, sur l'hôte de l'élément cliqué ou de la fenêtre. */
   async function browse(n?: Node) {
     if (n?.k === 'recent') return openFolder(n.r, 'reuse');
+    if (n?.k === 'workspace') return openWorkspace(n.host, n.file, 'reuse');
     const host = n?.k === 'host' ? n.host.name : currentHost() ?? await pickHost();
     const p = host && await pickFolder(host, true);
     if (p) await openFolder({ host, path: p }, 'reuse');
@@ -177,10 +181,11 @@ export function activate(ctx: vscode.ExtensionContext) {
   const folders = () => vscode.workspace.workspaceFolders ?? [];
 
   /** Un seul dossier : on l'ouvre. Plusieurs : un dossier virtuel les réunit (voir workspace.ts). */
-  async function openWorkspace(host: string, file: string) {
+  async function openWorkspace(host: string, file: string, how: 'reuse' | 'new') {
+    await link(host);
     const list = await provider.folders(host, file);
     if (!list.length) throw new Error(t('{0} contains no folder on this server.', file));
-    await openFolder({ host, path: list.length === 1 ? list[0].path : virtualPath(file) }, 'reuse');
+    await openFolder({ host, path: list.length === 1 ? list[0].path : virtualPath(file) }, how);
   }
 
   /** Reprend une fenêtre que l'éditeur ne sait pas afficher (voir planWindow). */
@@ -208,25 +213,23 @@ export function activate(ctx: vscode.ExtensionContext) {
     return true;
   }
 
-  /** Relie la fenêtre à l'hôte sans rien ouvrir, sauf si un espace de travail existe sur le serveur. */
+  /** Relie la fenêtre à l'hôte sans rien ouvrir ni proposer. */
   async function attach(host: string) {
     if (session && session !== host) await pool.disconnect(session);
     session = host;
-    let home: string;
-    try {
-      const sftp = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Connecting to {0}…', host) }, () => pool.get(host, true));
-      home = await sftp.realpath('.');
-    } catch (e) { session = undefined; throw e; }
+    try { await link(host); }
+    catch (e) { session = undefined; throw e; }
     finally { status(); }
-    const find = "find . -maxdepth 3 \\( -name '.?*' -o -name node_modules \\) -prune -o -type f -name '*.code-workspace' -print 2>/dev/null | head -n 50";
-    const found = await Promise.race([pool.exec(host, find).then(r => r.out, () => ''), new Promise<string>(ok => setTimeout(ok, 8000, ''))]);
-    const files = found.split('\n').filter(l => l.startsWith('./')).map(l => l.slice(2)).sort();
-    if (!files.length || session !== host) return;
-    const pick = await vscode.window.showQuickPick([
-      ...files.map(f => ({ label: `$(file-code) ${path.posix.basename(f, '.code-workspace')}`, description: f, file: f })),
-      { label: '$(close) ' + t('Continue without opening anything'), description: '', file: '' },
-    ], { title: t('Workspaces found on {0}', host), ignoreFocusOut: true });
-    if (pick?.file) await openWorkspace(host, path.posix.join(home, pick.file));
+    void scan(host);
+  }
+
+  /** Cherche les espaces de travail du serveur pour l'arborescence. Un échec garde la liste connue. */
+  async function scan(host: string) {
+    try {
+      const files = await findWorkspaces(pool, host);
+      await ctx.globalState.update('workspaces', { ...workspaces(), [host]: files });
+      changed.fire(undefined);
+    } catch (e) { out.appendLine(`[${host}] ${e instanceof Error ? e.message : e}`); }
   }
 
   /** Reprend, dans la fenêtre vidée ou nouvelle, la connexion demandée dans la précédente. */
@@ -239,6 +242,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   async function connect(n: Node | undefined, how: 'reuse' | 'new') {
     if (n?.k === 'recent') return openFolder(n.r, how);
+    if (n?.k === 'workspace') return openWorkspace(n.host, n.file, how);
     const host = n?.k === 'host' ? n.host.name : await pickHost();
     if (!host) return;
     if (how === 'reuse' && !folders().length) return attach(host);
@@ -278,6 +282,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     const c = await rawContext(n), v = c?.path && parseVirtual(c.path);
     if (!c || !v) return c;
     if (v.file && !v.folder) {
+      if (n) await link(c.host); // élément cliqué : l'hôte a pu être quitté
       const list = await provider.folders(c.host, v.file), root = v.file.startsWith('[') ? virtualList(path.posix.basename(c.path!), list) : virtualPath(v.file);
       // Un résultat s'ouvre sous le dossier virtuel, pour ne pas afficher deux fois le même fichier.
       const open = (abs: string) => { const f = list.find(f => abs.startsWith(f.path.replace(/\/$/, '') + '/')); return f ? path.posix.join(root, f.name, abs.slice(f.path.length)) : abs; };
@@ -287,6 +292,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
   async function rawContext(n?: Node): Promise<{ host: string; path?: string } | undefined> {
     if (n?.k === 'recent') return n.r;
+    if (n?.k === 'workspace') return { host: n.host, path: virtualPath(n.file) };
     if (n?.k === 'host') return { host: n.host.name };
     const u = currentUri();
     if (u) return { host: hostOf(u), path: u.path };
@@ -438,21 +444,34 @@ export function activate(ctx: vscode.ExtensionContext) {
     onDidChangeFileDecorations: decorate.event,
     provideFileDecoration: u => (u.scheme === 'rssh-host' && pool.connected(decodeHost(u.authority)) ? { color: new vscode.ThemeColor('sshRscode.connectedForeground') } : undefined),
   };
+  /** Espaces de travail puis dossiers récents d'un hôte, sans montrer deux fois le même espace. */
+  const entries = (host: string, files = workspaces()[host] ?? []): Node[] => [
+    ...files.map((file): Node => ({ k: 'workspace', host, file })),
+    ...recents().filter(r => r.host === host && !files.includes(parseVirtual(r.path)?.file ?? '')).map((r): Node => ({ k: 'recent', r })),
+  ];
   const tree: vscode.TreeDataProvider<Node> = {
     onDidChangeTreeData: changed.event,
     async getChildren(n) {
-      if (!n) return hosts().map(host => ({ k: 'host', host }) as Node).concat(recents().filter(r => !hosts().some(h => h.name === r.host)).map(r => ({ k: 'recent', r })));
-      return n.k === 'host' ? recents().filter(x => x.host === n.host.name).map(r => ({ k: 'recent', r })) : [];
+      if (n) return n.k === 'host' ? entries(n.host.name) : [];
+      const known = hosts(), all = new Set([...Object.keys(workspaces()).filter(h => pool.connected(h)), ...recents().map(r => r.host)]);
+      // Hôte tapé à la main, absent de la configuration : ses espaces de travail n'apparaissent que connecté.
+      return [...known.map((host): Node => ({ k: 'host', host })), ...[...all].filter(h => !known.some(k => k.name === h)).flatMap(h => entries(h, pool.connected(h) ? undefined : []))];
     },
     getTreeItem(n) {
       const C = vscode.TreeItemCollapsibleState;
       if (n.k === 'host') {
-        const h = n.host, on = pool.connected(h.name), it = new vscode.TreeItem(h.name, recents().some(r => r.host === h.name) ? C.Expanded : C.None);
+        const h = n.host, on = pool.connected(h.name), it = new vscode.TreeItem(h.name, entries(h.name).length ? C.Expanded : C.None);
         it.id = 'h:' + h.name; it.contextValue = on ? 'host.on' : 'host';
         it.description = [on && t('connected'), describe(h)].filter(Boolean).join(' · ');
         // Image déjà verte : la couleur d'un ThemeIcon n'est pas respectée par tous les éditeurs.
         it.iconPath = on ? { light: icon('light'), dark: icon('dark') } : new vscode.ThemeIcon('vm');
         it.resourceUri = hostUri(h.name); it.tooltip = help(h.name, [on ? t('Connected') : t('Not connected'), describe(h)]);
+        return it;
+      }
+      if (n.k === 'workspace') {
+        const it = new vscode.TreeItem(path.posix.basename(n.file, '.code-workspace'), C.None);
+        it.id = `w:${n.host}:${n.file}`; it.contextValue = 'workspace'; it.iconPath = new vscode.ThemeIcon('file-code');
+        it.description = hosts().some(h => h.name === n.host) ? n.file : `${n.host} ${n.file}`; it.tooltip = help(`${n.host}:${n.file}`);
         return it;
       }
       const it = new vscode.TreeItem(path.posix.basename(n.r.path) || '/', C.None);
@@ -483,7 +502,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     cmd('terminal', n => terminal(n)), cmd('localTerminal', () => localTerminal()),
     cmd('sameHost', () => { const name = currentHost(); return name ? connect({ k: 'host', host: { name } }, 'new') : connect(undefined, 'new'); }),
     cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward), cmd('stopForward', (f?: Forward) => f?.proc.kill()),
-    cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => changed.fire(undefined)),
+    cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => { changed.fire(undefined); for (const h of new Set([...hosts().map(h => h.name), currentHost()])) if (h && pool.connected(h)) void scan(h); }),
     cmd('disconnect', disconnect),
     cmd('forget', n => setRecents(recents().filter(r => r.host !== n?.r?.host || r.path !== n?.r?.path))), cmd('log', () => out.show()),
   );

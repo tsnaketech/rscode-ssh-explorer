@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Connecting no longer offers the server's workspaces. They are listed under their host in the Remote Explorer, next to recent folders, with the same actions.
+
 ## 0.4.2
 
 - Fixed: WSL and container windows of other editors could be closed by mistake.

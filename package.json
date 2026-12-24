@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {
@@ -191,17 +191,17 @@
       "view/item/context": [
         {
           "command": "sshRscode.connect",
-          "when": "viewItem =~ /^(host|recent)/",
+          "when": "viewItem =~ /^(host|recent|workspace)/",
           "group": "inline@1"
         },
         {
           "command": "sshRscode.connectNew",
-          "when": "viewItem =~ /^(host|recent)/",
+          "when": "viewItem =~ /^(host|recent|workspace)/",
           "group": "inline@2"
         },
         {
           "command": "sshRscode.terminal",
-          "when": "viewItem =~ /^(host|recent)/",
+          "when": "viewItem =~ /^(host|recent|workspace)/",
           "group": "inline@3"
         },
         {
@@ -211,7 +211,7 @@
         },
         {
           "command": "sshRscode.search",
-          "when": "viewItem =~ /^(host|recent)/",
+          "when": "viewItem =~ /^(host|recent|workspace)/",
           "group": "2_tools"
         },
         {

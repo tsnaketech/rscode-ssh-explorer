@@ -58,8 +58,6 @@
   "connected": "connecté",
   "Connected": "Connecté",
   "Not connected": "Non connecté",
-  "Continue without opening anything": "Continuer sans rien ouvrir",
-  "Workspaces found on {0}": "Espaces de travail trouvés sur {0}",
   "Save and Disconnect": "Enregistrer et se déconnecter",
   "Unsaved files on {0}: {1}": "Fichiers non enregistrés sur {0} : {1}",
   "{0} could not be saved. Still connected.": "{0} n'a pas pu être enregistré. La connexion est conservée.",

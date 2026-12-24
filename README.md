@@ -8,7 +8,7 @@ Original code, not affiliated with RSCode or Microsoft. [Lire en français](READ
 
 ## Features
 
-- **Remote Explorer** view with your `~/.ssh/config` hosts and recent folders. Connected hosts are green.
+- **Remote Explorer** view with your `~/.ssh/config` hosts, and under each one its workspaces and recent folders. Connected hosts are green.
 - Open, edit, create, rename and delete remote files.
 - Remote terminal, text search and port forwarding.
 - Keys, SSH agent, `ProxyJump`, `Include` and `known_hosts` are handled by `ssh` itself.
@@ -16,7 +16,10 @@ Original code, not affiliated with RSCode or Microsoft. [Lire en français](READ
 
 ## Connecting and disconnecting
 
-Connecting opens no folder. Pick one later with the usual **Open Folder** button in the Explorer: while connected, it browses the server. If your remote home folder holds `.code-workspace` files (up to three levels deep), they are offered.
+Connecting opens no folder. Pick one later with the usual **Open Folder** button in the Explorer: while connected, it browses the server.
+
+`.code-workspace` files in your remote home folder (up to three levels deep) are listed under the host in the Remote Explorer, and stay there after you disconnect. **Refresh** looks for new ones while connected.
+
 Disconnecting closes the host's folder, tabs, terminals and ports, and returns to a local window.
 
 ## Terminals and ports
@@ -55,3 +58,18 @@ Set `sshRscode.connectedForeground` and `statusBarItem.warningBackground` in `wo
     pnpm run package
 
 Tests, on Linux with Bun, in a throwaway machine: `sudo sh test/server.sh start`, then `pnpm test`.
+
+## Contributing
+
+Issues and pull requests are welcome on [GitHub](https://github.com/tsnaketech/rscode-ssh-explorer/issues).
+
+- For a bug, give your editor, its version, your system and the log (`SSH: Show Log`). Remove host names and addresses first.
+- Before a pull request, run `pnpm run package` and the tests. Discuss large changes in an issue first.
+- Write original code only: nothing copied or decompiled from Microsoft's Remote - SSH, whose license forbids it.
+- Every new text needs its French translation. [AGENTS.md](AGENTS.md) lists the project rules.
+
+Contributions are accepted under the project license.
+
+## License
+
+[MIT](LICENSE)

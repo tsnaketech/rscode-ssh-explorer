@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { Askpass } from '../src/askpass';
 import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
-import { named, parseVirtual, planWindow, readFolders, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
+import { findWorkspaces, named, parseVirtual, planWindow, readFolders, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
 import { Pool } from '../src/connection';
 import { Flag, isDir, isLink } from '../src/sftp';
 
@@ -66,6 +66,10 @@ async function main() {
   await step('droits refusés', () => assert.rejects(s.readFile('/etc/shadow'), { code: 3 }));
   await step('exec, code retour et échappement', async () => { assert.deepEqual(await pool.exec('Cle', `printf %s ${shq("a'$(id)")}; exit 3`), { code: 3, out: "a'$(id)" }); });
   await step('exec tronqué', async () => assert((await pool.exec('Cle', 'yes', 100000)).out.length >= 100000));
+  await step('espaces de travail du serveur', async () => {
+    await pool.exec('Cle', `cd ${B} && mkdir -p w/trop/loin .cache node_modules && touch "w/l'é 1.code-workspace" a.code-workspace w/trop/loin/x.code-workspace .cache/x.code-workspace node_modules/x.code-workspace`);
+    assert.deepEqual(await findWorkspaces(pool, 'Cle'), [B + '/a.code-workspace', B + "/w/l'é 1.code-workspace"]);
+  });
   await step('ProxyJump', async () => assert.equal(await (await pool.get('rebond')).realpath('.'), '/home/tester'));
   await step('mot de passe : erreur, reprise, mémoire', async () => {
     pw = ['faux', "pa ss'w0rd"]; await pool.get('mdp'); assert.equal(pw.length, 0);

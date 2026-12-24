@@ -3,6 +3,7 @@
 //   /.rssh-workspace/<chemin du fichier en hexadécimal>/<nom>/<dossier>/…
 import { posix } from 'node:path';
 import { decodeHost } from './config';
+import type { Pool } from './connection';
 
 export interface Folder { name: string; path: string }
 const ROOT = '/.rssh-workspace';
@@ -56,6 +57,13 @@ export function parseVirtual(p: string): Virtual | undefined {
   if (p !== ROOT && !p.startsWith(ROOT + '/')) return;
   const m = /^\/\.rssh-workspace\/((?:[0-9a-f]{2})+)\/[^/]+(?:\/([^/]+)(\/.*)?)?\/?$/.exec(p);
   return m ? { file: Buffer.from(m[1], 'hex').toString(), folder: m[2], rest: m[3] ?? '' } : { rest: '' };
+}
+
+/** Fichiers .code-workspace du dossier personnel distant, sur trois niveaux, sans les dossiers cachés. */
+export async function findWorkspaces(pool: Pool, host: string): Promise<string[]> {
+  const home = await (await pool.get(host)).realpath('.');
+  const { out } = await pool.exec(host, "find . -maxdepth 3 \\( -name '.?*' -o -name node_modules \\) -prune -o -type f -name '*.code-workspace' -print 2>/dev/null | head -n 50");
+  return out.split('\n').filter(l => l.startsWith('./')).map(l => posix.join(home, l)).sort();
 }
 
 export interface WindowState {

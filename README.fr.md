@@ -13,7 +13,7 @@ Il faut `ssh` sur votre poste et SFTP activé sur le serveur (c'est le cas par d
 
 ## Utilisation
 
-- Icône **Explorateur distant** : vos hôtes de `~/.ssh/config`, avec leurs dossiers récents.
+- Icône **Explorateur distant** : vos hôtes de `~/.ssh/config`, avec leurs espaces de travail et leurs dossiers récents.
 - **SSH** en bas à gauche : le menu complet, sur fond bleu quand vous êtes connecté. Tout est aussi dans la palette, catégorie `SSH`.
 - Terminal distant, recherche dans les fichiers, redirection de ports, ajout d'un hôte.
 
@@ -21,7 +21,10 @@ Il faut `ssh` sur votre poste et SFTP activé sur le serveur (c'est le cas par d
 
 ## Connexion et déconnexion
 
-Se connecter n'ouvre aucun dossier. Choisissez-le ensuite avec le bouton **Open Folder** habituel de l'Explorateur : tant que vous êtes connecté, il parcourt le serveur. Si des fichiers `.code-workspace` existent dans votre dossier personnel distant (trois niveaux au plus), ils vous sont proposés.
+Se connecter n'ouvre aucun dossier. Choisissez-le ensuite avec le bouton **Open Folder** habituel de l'Explorateur : tant que vous êtes connecté, il parcourt le serveur.
+
+Les fichiers `.code-workspace` de votre dossier personnel distant (trois niveaux au plus) sont listés sous l'hôte dans l'Explorateur distant, et y restent après la déconnexion. **Actualiser** en cherche de nouveaux tant que vous êtes connecté.
+
 Se déconnecter ferme le dossier, les onglets, les terminaux et les ports de l'hôte, et revient à une fenêtre locale.
 
 ## Terminal et ports
@@ -56,3 +59,18 @@ Rien n'est installé sur le serveur : pas d'équivalent de `.vscode-server`. Sur
     pnpm run package
 
 Tests, sous Linux et avec Bun, dans une machine jetable : `sudo sh test/server.sh start`, puis `pnpm test`.
+
+## Contribuer
+
+Les tickets et les pull requests sont bienvenus sur [GitHub](https://github.com/tsnaketech/rscode-ssh-explorer/issues).
+
+- Pour un bug, indiquez votre éditeur, sa version, votre système et le journal (`SSH: Afficher le journal`). Retirez-en d'abord les noms d'hôte et les adresses.
+- Avant une pull request, lancez `pnpm run package` et les tests. Discutez d'abord des gros changements dans un ticket.
+- Code original uniquement : rien de copié ni de décompilé depuis Remote - SSH de Microsoft, dont la licence l'interdit.
+- Chaque nouveau texte doit exister en anglais et en français. [AGENTS.md](AGENTS.md) donne les règles du projet.
+
+Les contributions sont acceptées sous la licence du projet.
+
+## Licence
+
+[MIT](LICENSE)
