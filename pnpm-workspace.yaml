@@ -1,0 +1,4 @@
+# Neither install script is needed to build or package the extension.
+allowBuilds:
+  '@vscode/vsce-sign': false
+  esbuild: false
