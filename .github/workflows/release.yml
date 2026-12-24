@@ -17,7 +17,10 @@ jobs:
       - name: Check that the tag matches package.json
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: pnpm run package
-      - run: pnpm dlx ovsx@1 publish rscode-ssh-explorer.vsix
+      - name: Publish to Open VSX, once the OVSX_PAT secret exists
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "::notice::OVSX_PAT is not set: Open VSX skipped."; exit 0; fi
+          pnpm dlx ovsx@1 publish rscode-ssh-explorer.vsix
         env: { OVSX_PAT: '${{ secrets.OVSX_PAT }}' }
       - run: gh release create "$GITHUB_REF_NAME" rscode-ssh-explorer.vsix --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }
