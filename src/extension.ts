@@ -9,6 +9,7 @@ import { Askpass } from './askpass';
 import { decodeHost, defaultConfig, destination, encodeHost, readHosts, shq, type Host } from './config';
 import { Pool, sshArgs, type Settings } from './connection';
 import { setTranslator, t } from './i18n';
+import { readTasks, taskCommand, type Run } from './tasks';
 import { findWorkspaces, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
 import { parsePort, PORTS_SCRIPT, portsReader, servedBy, type Listening } from './ports';
 import { PortsView, type Action, type Row } from './portsView';
@@ -119,6 +120,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (on && !autoPorts.has(h)) {
       autoPorts.add(h);
       watchPorts(h).catch(fail);
+      autoTasks(h).catch(fail);
       for (const x of cfg().get<unknown[]>('forwardOnConnect', [])) {
         const p = parsePort(String(x));
         if (p && forwards.some(f => f.host === h && f.local === p.local)) continue; // a survécu à la coupure
@@ -186,23 +188,23 @@ export function activate(ctx: vscode.ExtensionContext) {
   async function remember(r: Recent) { await setRecents([r, ...recents().filter(x => x.host !== r.host || x.path !== r.path)].slice(0, 30)); }
 
   /** RSCode sous Windows : fichier local dont les racines se réordonnent à la souris. Undefined pour un dossier ordinaire. */
-  async function rootsUri(r: Recent): Promise<vscode.Uri | undefined> {
+  async function rootsUri(r: Recent, source?: string): Promise<vscode.Uri | undefined> {
     const v = parseVirtual(r.path);
     if (!rscode || process.platform !== 'win32' || !v?.file || v.folder) return;
-    if (!v.file.startsWith('[')) await link(r.host);
+    if (!v.file.startsWith('[')) source = (await (await link(r.host)).readFile(v.file)).toString();
     const list = await provider.folders(r.host, v.file);
     const dir = path.join(ctx.globalStorageUri.fsPath, 'workspaces', createHash('sha256').update(r.host + '\0' + v.file).digest('hex').slice(0, 16));
     const file = path.join(dir, path.posix.basename(r.path).replace(/[<>:"\\|?*\x00-\x1f]/g, '-') + '.code-workspace');
     const old = await fs.promises.readFile(file, 'utf8').catch(e => { if (e.code === 'ENOENT') return undefined; throw e; });
-    const text = rootsFile(r.host, list, old, l => !fs.existsSync(l + ':\\'));
+    const text = rootsFile(r.host, list, old, l => !fs.existsSync(l + ':\\'), source);
     if (!text) return;
     await fs.promises.mkdir(dir, { recursive: true });
     if (text !== old) await fs.promises.writeFile(file, text);
     return vscode.Uri.file(file);
   }
 
-  async function openFolder(r: Recent, how: 'reuse' | 'new') {
-    const roots = await rootsUri(r);
+  async function openFolder(r: Recent, how: 'reuse' | 'new', source?: string) {
+    const roots = await rootsUri(r, source);
     await remember(r);
     await ctx.workspaceState.update('session', undefined);
     // Lu par la fenêtre qui s'ouvre : ce dossier vient d'être demandé, elle se connecte sans question.
@@ -251,7 +253,9 @@ export function activate(ctx: vscode.ExtensionContext) {
     const { host, list } = plan;
     const target = list.length === 1 ? list[0].path : virtualList(path.posix.basename(ws?.path ?? 'workspace').replace(/\.code-workspace$/, ''), list);
     out.appendLine(`Dossiers rouverts sur ${host} : ${list.map(f => f.path).join(' ')}`);
-    await openFolder({ host, path: target }, 'reuse');
+    // Le fichier d'origine porte aussi des réglages et des tâches.
+    const source = ws?.scheme === 'file' ? await fs.promises.readFile(ws.fsPath, 'utf8').catch(() => undefined) : undefined;
+    await openFolder({ host, path: target }, 'reuse', source);
     return true;
   }
 
@@ -397,12 +401,63 @@ export function activate(ctx: vscode.ExtensionContext) {
   async function terminal(n?: Node, where?: 'split' | 'editor', quiet = false) {
     const c = await context(n);
     if (!c) return;
-    const s = settings(), auth = await pool.terminal(c.host);
-    const args = c.path ? [...sshArgs(s, c.host, [...auth.opts, '-t']), `cd ${shq(c.path)} && exec "\${SHELL:-/bin/sh}" -l`] : sshArgs(s, c.host, auth.opts);
     const active = vscode.window.activeTerminal;
     const location = where === 'editor' ? vscode.TerminalLocation.Editor : where === 'split' && active ? { parentTerminal: active } : undefined;
-    const term = vscode.window.createTerminal({ name: `SSH: ${c.host}`, cwd: os.homedir(), shellPath: s.sshPath, shellArgs: args, env: auth.env, isTransient: true, location, iconPath: new vscode.ThemeIcon('remote') });
-    terminals.set(term, c.host); ends.set(term, auth.end); term.show(quiet);
+    const term = await sshTerminal(c.host, c.path && `cd ${shq(c.path)} && exec "\${SHELL:-/bin/sh}" -l`, { location });
+    term.show(quiet);
+    return term;
+  }
+  async function sshTerminal(host: string, command?: string, options?: vscode.TerminalOptions) {
+    const s = settings(), auth = await pool.terminal(host);
+    const args = command ? [...sshArgs(s, host, [...auth.opts, '-t']), command] : sshArgs(s, host, auth.opts);
+    // Sous Windows, RSCode affiche après le nom ce qui suit le dernier / de cwd : avec un / final, rien.
+    const term = vscode.window.createTerminal({ name: `SSH: ${host}`, cwd: os.homedir() + '/', shellPath: s.sshPath, shellArgs: args, env: auth.env, isTransient: true, iconPath: new vscode.ThemeIcon('remote'), ...options });
+    terminals.set(term, host); ends.set(term, auth.end);
+    return term;
+  }
+
+  // --- Tâches du workspace ------------------------------------------------
+  async function tasks(host: string) {
+    const ws = vscode.workspace.workspaceFile, all = folders().filter(f => f.uri.scheme === SCHEME && hostOf(f.uri) === host);
+    if (ws?.scheme === 'file') return readTasks(await fs.promises.readFile(ws.fsPath, 'utf8'), all.map(f => ({ name: f.name, path: rootPath(f.uri.authority, f.uri.path) ?? f.uri.path })));
+    const file = all.map(f => parseVirtual(f.uri.path)?.file).find(f => f && !f.startsWith('['));
+    return file ? readTasks((await (await pool.get(host)).readFile(file)).toString(), await provider.folders(host, file)) : [];
+  }
+  async function runTask(host: string, runs: Run[]) {
+    for (const r of runs) {
+      const term = await sshTerminal(host, taskCommand(r, t('Task ended (code {0}). Press Enter to close.', '%s')), { name: r.label, ...(r.icon && { iconPath: new vscode.ThemeIcon(r.icon) }), ...(r.color && { color: new vscode.ThemeColor(r.color) }) });
+      if (r.show) term.show(!r.focus);
+    }
+  }
+  /**
+   * Tâches `runOn: folderOpen`, une fois par fenêtre et seulement si le workspace est approuvé. L'éditeur ignore
+   * `task.allowAutomaticTasks` dans un workspace : sans réglage de l'utilisateur, on demande, et de nouveau si elles changent.
+   */
+  let autoRan = false;
+  async function autoTasks(host: string) {
+    const mode = vscode.workspace.getConfiguration('task').inspect('allowAutomaticTasks')?.globalValue;
+    if (autoRan || healing || !vscode.workspace.isTrusted || mode === 'off') return;
+    autoRan = true;
+    const runs = (await tasks(host)).flatMap(x => (x.task.auto ? x.runs : []));
+    if (!runs.length) return;
+    const key = JSON.stringify([host, runs]), known = ctx.workspaceState.get<{ key: string; ok: boolean }>('autoTasks');
+    let ok = mode === 'on' ? true : known?.key === key ? known.ok : undefined;
+    if (ok === undefined) {
+      const yes = t('Allow'), no = t("Don't Allow");
+      const a = await vscode.window.showWarningMessage(t('Allow this workspace to run tasks on {0} each time it opens?', host), { modal: true, detail: runs.map(r => r.label).join('\n') }, yes, no);
+      if (!a) return;
+      await ctx.workspaceState.update('autoTasks', { key, ok: ok = a === yes });
+    }
+    if (!ok || !pool.connected(host)) return;
+    tasksAt = Date.now();
+    await runTask(host, runs);
+    if (spare && !spare.state.isInteractedWith) spare.dispose();
+  }
+  async function pickTask() {
+    const host = currentHost(), list = host ? await tasks(host) : [];
+    if (!host || !list.length) return void vscode.window.showInformationMessage(t('This workspace has no task to run on the server.'));
+    const r = await vscode.window.showQuickPick(list.map(x => ({ label: x.task.label, runs: x.runs })), { title: t('Run a task on {0}', host) });
+    if (r) await runTask(host, r.runs);
   }
   const ends = new Map<vscode.Terminal, () => void>();
 
@@ -422,6 +477,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     await r?.run();
   }
 
+  /** Terminal mis à la place de celui de l'éditeur, et heure de lancement des tâches, qui le rendent inutile. */
+  let spare: vscode.Terminal | undefined, tasksAt = 0;
   /** L'éditeur crée seul un terminal local quand on affiche un panneau vide : on le remplace s'il est intact. */
   async function replaceLocal(term: vscode.Terminal, quiet = false) {
     if (!currentHost() || terminals.has(term)) return;
@@ -429,7 +486,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     const o = term.creationOptions as vscode.TerminalOptions;
     out.appendLine(`Terminal ouvert par l'éditeur : nom=${o.name ?? '-'} programme=${o.shellPath ?? '-'}`);
     if (terminals.has(term) || Date.now() < localUntil || term.state.isInteractedWith || 'pty' in o || o.name || o.hideFromUser) return;
-    await terminal(undefined, undefined, quiet);
+    if (Date.now() - tasksAt > 5000) spare = await terminal(undefined, undefined, quiet);
     term.dispose();
   }
 
@@ -584,6 +641,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       ...(h ? [{ label: '$(folder-opened) ' + t('Open a remote folder…'), cmd: 'openFolder' }] : []),
       { label: '$(terminal) ' + t('Open Remote Terminal'), cmd: 'terminal' },
       ...(h ? [{ label: '$(device-desktop) ' + t('Open Local Terminal'), cmd: 'localTerminal' }, { label: '$(multiple-windows) ' + t('New window on {0}', h), cmd: 'sameHost' }] : []),
+      ...(h ? [{ label: '$(play) ' + t('Run a workspace task…'), cmd: 'runTask' }] : []),
       { label: '$(search) ' + t('Search in remote files…'), cmd: 'search' }, { label: '$(plug) ' + t('Forward a port…'), cmd: 'forward' },
       { label: '$(add) ' + t('Add a host…'), cmd: 'addHost' }, { label: '$(gear) ' + t('Open the SSH configuration'), cmd: 'openConfig' }, { label: '$(settings) ' + t('Settings'), cmd: 'settings' }, { label: '$(output) ' + t('Show Log'), cmd: 'log' },
       ...(h ? [{ label: '$(debug-disconnect) ' + t('Disconnect from {0}', h), cmd: 'disconnect' }] : []),
@@ -659,7 +717,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     vscode.window.onDidCloseTerminal(x => { terminals.delete(x); ends.get(x)?.(); ends.delete(x); }),
     cmd('terminal', n => terminal(n)), cmd('localTerminal', () => localTerminal()),
     cmd('sameHost', () => { const name = currentHost(); return name ? connect({ k: 'host', host: { name } }, 'new') : connect(undefined, 'new'); }),
-    cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward),
+    cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward), cmd('runTask', pickTask),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => { const h = currentHost(); if (h && pool.connected(h)) autoTasks(h).catch(fail); }),
     cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => { changed.fire(undefined); for (const h of new Set([...hosts().map(h => h.name), currentHost()])) if (h && pool.connected(h)) void scan(h); }),
     cmd('disconnect', disconnect), cmd('reconnect', () => reconnect()),
     cmd('forget', n => setRecents(recents().filter(r => r.host !== n?.r?.host || r.path !== n?.r?.path))), cmd('log', () => out.show()),

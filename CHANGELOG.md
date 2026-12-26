@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+
+- New: tasks of a `.code-workspace` file run on the server. Those with `"runOn": "folderOpen"` start once connected, in a trusted workspace and with your agreement. `SSH: Run Workspace Task…` runs the others.
+- New: in RSCode on Windows, the settings of a `.code-workspace` with several folders are applied.
+- On Windows, RSCode no longer shows the local home folder over the names of SSH terminals.
+
 ## 0.5.3
 
 - New: **Ports** tab next to the terminal, with a table of ports, addresses and processes. It replaces the list in the Remote Explorer.

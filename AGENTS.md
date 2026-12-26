@@ -18,6 +18,7 @@ Use `pnpm`, never `npm`.
 - `src/sftp.ts`: SFTP v3 client
 - `src/ports.ts`: ports in use on the server; `src/portsView.ts`: the Ports tab (webview, server text through `textContent` only)
 - `src/provider.ts`: file system for `rssh://`
+- `src/tasks.ts`: tasks of a `.code-workspace` file, turned into remote commands
 - `src/workspace.ts`: `.code-workspace` files and windows RSCode cannot read
 - `src/askpass.ts`: password and fingerprint prompts
 - `src/config.ts`: hosts from `~/.ssh/config`, quoting
@@ -33,4 +34,4 @@ Network modules must not import `vscode`, so that they can be tested without an 
 - Passwords never reach the disk or the log. On Windows, keep `KbdInteractiveAuthentication=no`: the prompt helper is a `.cmd` and must not receive text chosen by the server.
 - Never touch WSL, container or Remote - SSH windows of other editors (`planWindow`).
 - Never pass a remote `.code-workspace` to `vscode.openFolder`, and never add a second plain `rssh://` folder: RSCode crashes. Use `rootsFile` (drive-letter roots, RSCode on Windows) or `virtualPath`.
-- Connecting opens and offers nothing, except the ports already forwarded in this workspace. Disconnecting never reconnects by itself. A lost connection asks: reconnect or return to local (`offer`).
+- Connecting opens and offers nothing, except the ports already forwarded in this workspace and, in a trusted workspace and after asking once, its `folderOpen` tasks. Disconnecting never reconnects by itself. A lost connection asks: reconnect or return to local (`offer`).

@@ -6,6 +6,7 @@
   "cmd.connectNew": "Se connecter dans une nouvelle fenêtre…",
   "cmd.terminal": "Ouvrir un terminal distant",
   "cmd.search": "Rechercher dans les fichiers distants…",
+  "cmd.runTask": "Exécuter une tâche du workspace…",
   "cmd.forward": "Rediriger un port…",
   "cmd.addHost": "Ajouter un hôte…",
   "cmd.openConfig": "Ouvrir la configuration SSH",

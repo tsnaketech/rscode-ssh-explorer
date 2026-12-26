@@ -35,6 +35,10 @@ Tant que vous êtes connecté, le bouton `+`, le menu Terminal et le raccourci o
 L'onglet **Ports**, à côté du terminal, liste les ports utilisés sur le serveur (Linux) et ceux redirigés vers votre poste. Ceux ouverts après la connexion sont redirigés automatiquement ; réglez `sshRscode.detectPorts` sur `list` ou `off` pour l'éviter. Les ports redirigés sont retenus pour chaque workspace et reviennent à sa réouverture, tant que vous ne les arrêtez pas. Seuls les programmes de votre compte affichent leur nom, sauf si vous vous connectez en root.
 `sshRscode.forwardOnConnect` redirige des ports dès la connexion.
 
+## Tâches du workspace
+
+Les tâches d'un fichier `.code-workspace` s'exécutent sur le serveur, dans des terminaux qui gardent leur nom, leur icône et leur couleur. Celles marquées `"runOn": "folderOpen"` démarrent une fois la connexion établie, si le workspace est approuvé. Votre accord est demandé une fois par workspace, puis de nouveau si ces tâches changent. Dans vos réglages utilisateur, `task.allowAutomaticTasks` à `on` ou `off` répond pour tous les workspaces ; l'éditeur l'ignore dans un fichier de workspace. Pour les autres : `SSH: Exécuter une tâche du workspace…`.
+
 ## Fenêtres ouvertes par l'éditeur
 
 Les fenêtres WSL, conteneur et Remote - SSH ne sont pas modifiées. Dans RSCode, qui ne sait pas lire les workspaces créés par VS Code Remote - SSH, leurs dossiers sont rouverts par l'extension.
@@ -49,7 +53,8 @@ Rien n'est installé sur le serveur : pas d'équivalent de `.vscode-server`. Sur
 
 ## Limites
 
-- Dans RSCode sous Windows, les dossiers d'un `.code-workspace` se réordonnent à la souris. L'ordre est gardé sur votre poste, sans modifier le fichier d'origine. Ailleurs, ils apparaissent comme un seul dossier qui les réunit. Les réglages et les tâches du fichier ne sont pas appliqués.
+- Dans RSCode sous Windows, les dossiers d'un `.code-workspace` se réordonnent à la souris. L'ordre est gardé sur votre poste, sans modifier le fichier d'origine. Ailleurs, ils apparaissent comme un seul dossier qui les réunit. Avec plusieurs dossiers, les réglages du fichier y sont aussi appliqués, et relus chaque fois que vous ouvrez le workspace depuis le fichier d'origine ou l'explorateur distant.
+- Tâches : seulement celles de type `shell` et `process` du fichier `.code-workspace`, pas celles de `tasks.json`. `${workspaceFolder}` est la seule variable remplacée, et les « problem matchers » sont ignorés.
 - Les extensions (Python, Rust, etc.), Git et le débogueur ne tournent pas sur le serveur. Utilisez le terminal distant pour ces tâches.
 - La recherche intégrée ne parcourt pas les dossiers distants : utilisez `SSH: Rechercher dans les fichiers distants…`.
 - Un fichier est réécrit en place, ce qui conserve ses droits et ses liens. Si la connexion tombe pendant l'enregistrement, réenregistrez-le.

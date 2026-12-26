@@ -4,9 +4,10 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { Askpass } from '../src/askpass';
 import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
-import { findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
+import { findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, TASKS, virtualList, virtualPath } from '../src/workspace';
 import { Pool } from '../src/connection';
 import { parsePort, parsePorts, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
+import { readTasks, taskCommand } from '../src/tasks';
 import { Flag, isDir, isLink } from '../src/sftp';
 
 const step = async (n: string, f: () => unknown) => { try { await f(); console.log('ok   ' + n); } catch (e) { console.log('FAIL ' + n, e); process.exitCode = 1; } };
@@ -46,6 +47,13 @@ async function main() {
     assert.equal(planWindow({ ...base, folders: w }).do, 'nothing');
     assert.deepEqual(planWindow({ ...base, folders: [...w, { scheme: 'rssh', authority: encodeHost('Srv:22'), path: '/srv', fsPath: '', name: 'srv' }] }), { do: 'reopen', host: 'Srv:22', list: [...l, { name: 'srv', path: '/srv' }] });
   });
+  await step('workspace : réglages et tâches repris du fichier', () => {
+    const l = [{ name: 'a', path: '/a' }, { name: 'b', path: '/b' }], tasks = { tasks: [{ label: 't', type: 'shell', command: 'x' }] };
+    const make = (old?: object, src?: object) => JSON.parse(rootsFile('srv', l, old && JSON.stringify(old), () => true, src && JSON.stringify(src))!);
+    const a = make({ settings: { mine: 1, both: 1 } }, { settings: { both: 2 }, tasks });
+    assert.deepEqual(a.settings, { mine: 1, both: 2 }); assert.deepEqual(a[TASKS], tasks); assert.equal(a.tasks, undefined);
+    assert.deepEqual(make(a), a); assert.deepEqual(make(a, a), a); assert.equal(make(a, {})[TASKS], undefined);
+  });
   await step('fenêtres : RSCode repris, WSL et conteneurs intacts', () => {
     const f = (scheme: string, authority: string, path: string, fsPath = path) => ({ scheme, authority, path, fsPath, name: path.split('/').pop()! });
     const vs = [f('vscode-remote', 'ssh-remote+app', '/opt/app'), f('vscode-remote', 'ssh-remote+app', '/opt/services')], file = { scheme: 'file', path: '/c:/Users/x/app.code-workspace' };
@@ -61,6 +69,21 @@ async function main() {
     assert.equal(w({ folders: [f('vscode-remote', 'wsl+Ubuntu', '/home/x')] }).do, 'nothing');
   });
   await step('empreinte + clé', async () => { const s = await pool.get('Cle'); assert.equal(await s.realpath('.'), '/home/tester'); assert.match(asked[0], /fingerprint/); });
+  await step('tâches : lecture et exécution sur le serveur', async () => {
+    const all = readTasks(JSON.stringify({ tasks: { version: '2.0.0', tasks: [
+      { label: 'Un', type: 'shell', command: 'pwd', options: { cwd: '/usr' }, icon: { id: 'terminal-bash', color: 'terminal.ansiBlue' }, presentation: { focus: false } },
+      { label: 'Deux', type: 'shell', command: 'echo "$V" # fin', args: ['x'], options: { env: { V: "l'été" } } },
+      { label: 'Trois', type: 'process', command: 'printf', args: ['%s|', 'a b', '$HOME', '${workspaceFolder:B}'] },
+      { label: 'Rate', type: 'shell', command: 'exit 3' }, { label: 'npm', type: 'npm', script: 'x' },
+      { label: 'Tout', dependsOn: ['Un', 'Deux', 'absente', 'Tout'], runOptions: { runOn: 'folderOpen' } },
+      { label: 'Suite', dependsOn: ['Un', 'Trois'], dependsOrder: 'sequence' }, { label: 'Après', type: 'shell', command: 'echo après', dependsOn: 'Rate' },
+      { label: 'b1', dependsOn: 'b2' }, { label: 'b2', dependsOn: 'b1' },
+    ] } }), [{ name: 'A', path: '/tmp' }, { name: 'B', path: '/opt' }]);
+    const get = (n: string) => all.find(x => x.task.label === n)!.runs, out = async (n: string) => { const { proc, exit } = await pool.spawn('Cle', [], [taskCommand(get(n)[0], 'fin %s')]); let o = ''; proc.stdout!.on('data', d => (o += d)); proc.stdin!.end('\n'); await exit; return o; };
+    assert.deepEqual(all.map(x => x.task.label), ['Un', 'Deux', 'Trois', 'Rate', 'Tout', 'Suite', 'Après']); assert.deepEqual(all.filter(x => x.task.auto).map(x => x.task.label), ['Tout']);
+    assert.deepEqual(get('Tout').map(r => [r.label, r.icon, r.color, r.show, r.focus]), [['Un', 'terminal-bash', 'terminal.ansiBlue', true, false], ['Deux', undefined, undefined, true, false]]);
+    assert.deepEqual(await Promise.all(['Un', 'Deux', 'Trois', 'Suite', 'Après'].map(out)), ['/usr\n\nfin 0', "l'été\n\nfin 0", 'a b|$HOME|/opt|\nfin 0', '/usr\na b|$HOME|/opt|\nfin 0', '\nfin 3']);
+  });
   const s = await pool.get('Cle');
   await pool.exec('Cle', `rm -rf ${B}; mkdir ${B}`);
   await step('gros fichier 20 Mo', async () => {
