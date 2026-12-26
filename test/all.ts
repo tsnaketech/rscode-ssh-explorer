@@ -6,6 +6,7 @@ import { Askpass } from '../src/askpass';
 import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
 import { findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
 import { Pool } from '../src/connection';
+import { parsePort, parsePorts, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
 import { Flag, isDir, isLink } from '../src/sftp';
 
 const step = async (n: string, f: () => unknown) => { try { await f(); console.log('ok   ' + n); } catch (e) { console.log('FAIL ' + n, e); process.exitCode = 1; } };
@@ -100,6 +101,27 @@ async function main() {
   await step('coupure puis reconnexion', async () => {
     const live = await (pool as any).live.get('Cle'); const slow = pool.exec('Cle', 'sleep 0.1'); live.proc.kill('SIGKILL'); await assert.rejects(s.stat('/')); await slow; assert.deepEqual(lost, ['Cle']); // et pas « mdp », quitté volontairement
     assert(isDir(await (await pool.get('Cle')).stat('/')));
+  });
+  await step('ports : lecture', () => {
+    assert.deepEqual(['3000', ' 10.0.0.1:2000 ', '8080:localhost:80', '8080:80', '0', '70000', '1:x:99999', 'a b', '-x', ''].map(s => { const p = parsePort(s); return p && [p.local, p.target, p.fixed]; }),
+      [[3000, 'localhost:3000', false], [2000, '10.0.0.1:2000', false], [8080, 'localhost:80', true], [8080, 'localhost:80', true], ...Array(6).fill(undefined)]);
+    const l = parsePorts(['L 0100007F:0BB8 11', 'L 00000000000000000000000000000000:0BB8 12', 'L 00000000:0016 13', 'L 010011AC:1F90 14', 'L 0000000000000000FFFF00000100007F:0050 15', 'L FE800000000000000000000000000001:2000 16', 'P 11 42 node  <b>x</b> ', 'P 11 43 autre'].join('\n'));
+    assert.deepEqual(l, [{ port: 80, host: 'localhost', process: '' }, { port: 3000, host: 'localhost', process: 'node  <b>x</b> (42)' }, { port: 8080, host: '172.17.0.1', process: '' }]);
+    assert.equal(servedBy('127.0.0.1:3000', l)?.port, 3000); assert.equal(servedBy('localhost:8080', l), undefined); assert.equal(servedBy('172.17.0.1:8080', l)?.port, 8080);
+    const seen: number[][] = [], r = portsReader(x => seen.push(x.map(p => p.port)));
+    for (const c of 'L 0100007F:0BB8 11\n.\n-\n-\n.\n') r(c); assert.deepEqual(seen, [[3000], []]);
+  });
+  await step('ports : détection sur le serveur, arrêt avec la connexion', async () => {
+    let now: Listening[] = []; const until = async (f: () => boolean) => { for (let i = 0; !f(); i++) { assert(i < 100, JSON.stringify(now)); await new Promise(r => setTimeout(r, 100)); } };
+    const { proc, exit } = await pool.spawn('Cle', [], ['sh']);
+    proc.stdout!.setEncoding('utf8').on('data', portsReader(x => { now = x; })); proc.stdin!.end(PORTS_SCRIPT);
+    await until(() => now.some(l => l.port === 2222)); assert(!now.some(l => l.port === 18333));
+    const own = pool.exec('Cle', `exec ${shq(process.execPath)} -e ${shq("require('net').createServer().listen(18333, '127.0.0.1'); setTimeout(() => process.exit(), 6000)")}`);
+    await until(() => now.some(l => l.port === 18333)); assert.match(now.find(l => l.port === 18333)!.process, /18333.*\(\d+\)$/);
+    await own; await until(() => !now.some(l => l.port === 18333));
+    const loops = async () => +(await pool.exec('Cle', "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | grep -c '[s]leep 3'")).out;
+    const settle = async (n: number) => { for (let i = 0; await loops() !== n; i++) { assert(i < 30, 'script encore là ou absent : ' + n); await new Promise(r => setTimeout(r, 300)); } };
+    await settle(1); proc.kill(); await exit; await settle(0);
   });
   await step('redirection de port', async () => {
     const { proc, exit } = await pool.spawn('Cle', ['-s', '-o', 'ExitOnForwardFailure=yes', '-L', '127.0.0.1:18222:localhost:2222'], ['sftp']);

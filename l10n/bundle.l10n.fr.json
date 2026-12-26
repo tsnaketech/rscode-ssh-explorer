@@ -73,5 +73,21 @@
   "Invalid port in settings: {0}": "Port invalide dans les paramètres : {0}",
   "Open Local Terminal": "Ouvrir un terminal local",
   "New window on {0}": "Nouvelle fenêtre sur {0}",
-  "Settings": "Paramètres"
+  "Settings": "Paramètres",
+  "Port": "Port",
+  "Forwarded Address": "Adresse redirigée",
+  "Running Process": "Processus en cours",
+  "Origin": "Origine",
+  "Add Port": "Ajouter un port",
+  "Forward Port": "Rediriger",
+  "Copy Local Address": "Copier l'adresse locale",
+  "Stop Forwarding Port": "Arrêter la redirection",
+  "In use on the server": "Utilisé sur le serveur",
+  "Not forwarded, or not in use on the server": "Non redirigé, ou inutilisé sur le serveur",
+  "Forwarded ports: {0}": "Ports redirigés : {0}",
+  "Auto Forwarded": "Redirigé automatiquement",
+  "User Forwarded": "Redirigé par l'utilisateur",
+  "Detected": "Détecté",
+  "Port detection unavailable on {0}": "Détection des ports indisponible sur {0}",
+  "Port number or address (e.g. 3000 or 10.10.10.10:2000)": "Numéro de port ou adresse (ex. 3000 ou 10.10.10.10:2000)"
 }

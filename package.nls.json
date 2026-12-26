@@ -7,7 +7,6 @@
   "cmd.terminal": "Open Remote Terminal",
   "cmd.search": "Search in Remote Files…",
   "cmd.forward": "Forward a Port…",
-  "cmd.stopForward": "Stop Forwarding",
   "cmd.addHost": "Add Host…",
   "cmd.openConfig": "Open SSH Configuration",
   "cmd.refresh": "Refresh",
@@ -16,9 +15,8 @@
   "cmd.forget": "Remove from Recent Folders",
   "cmd.log": "Show Log",
   "view.container": "Remote Explorer",
-  "view.ports": "Forwarded Ports",
+  "view.ports": "Ports",
   "welcome.hosts": "No host found in your SSH configuration.\n[Add Host](command:sshRscode.addHost)\n[Open Configuration](command:sshRscode.openConfig)",
-  "welcome.ports": "No forwarded port.\n[Forward a Port](command:sshRscode.forward)",
   "config.sshPath": "The ssh executable to use.",
   "config.configFile": "Full path of the SSH configuration file. Empty: ~/.ssh/config.",
   "config.connectTimeout": "Connection timeout, in seconds.",
@@ -27,5 +25,9 @@
   "cmd.localTerminal": "Open Local Terminal",
   "cmd.sameHost": "New Window on Active Host",
   "cmd.settings": "Settings",
-  "config.forwardOnConnect": "Ports to forward after connecting, for example 3000 or 8080:localhost:80."
+  "config.forwardOnConnect": "Ports to forward after connecting, for example 3000 or 8080:localhost:80.",
+  "config.detectPorts": "Ports opened on the server (Linux).",
+  "config.detectPorts.forward": "List them, and forward those opened after connecting.",
+  "config.detectPorts.list": "List them only.",
+  "config.detectPorts.off": "Do not look for them."
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- New: **Ports** tab next to the terminal, with a table of ports, addresses and processes. It replaces the list in the Remote Explorer.
+- New: ports in use on the server (Linux) are detected. Those opened after connecting are forwarded automatically. See `sshRscode.detectPorts`.
+- New: ports forwarded in a workspace come back when it is opened again, until you stop them.
+
 ## 0.5.2
 
 - New: in RSCode on Windows, the folders of a remote workspace are real workspace folders. Drag them to change their order, which is kept.
