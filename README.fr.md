@@ -32,6 +32,7 @@ Si la connexion est perdue, ou quand une fenêtre distante est rouverte sans ell
 ## Terminal et ports
 
 Tant que vous êtes connecté, le bouton `+`, le menu Terminal et le raccourci ouvrent un terminal du serveur. Pour un terminal de votre poste : `SSH: Ouvrir un terminal local`.
+L'onglet **Ports**, à côté du terminal, liste les ports utilisés sur le serveur (Linux) et ceux redirigés vers votre poste. Ceux ouverts après la connexion sont redirigés automatiquement ; réglez `sshRscode.detectPorts` sur `list` ou `off` pour l'éviter. Les ports redirigés sont retenus pour chaque workspace et reviennent à sa réouverture, tant que vous ne les arrêtez pas. Seuls les programmes de votre compte affichent leur nom, sauf si vous vous connectez en root.
 `sshRscode.forwardOnConnect` redirige des ports dès la connexion.
 
 ## Fenêtres ouvertes par l'éditeur

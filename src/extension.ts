@@ -10,12 +10,16 @@ import { decodeHost, defaultConfig, destination, encodeHost, readHosts, shq, typ
 import { Pool, sshArgs, type Settings } from './connection';
 import { setTranslator, t } from './i18n';
 import { findWorkspaces, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
+import { parsePort, PORTS_SCRIPT, portsReader, servedBy, type Listening } from './ports';
+import { PortsView, type Action, type Row } from './portsView';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
 
 /** Consigne pour la fenêtre suivante : se connecter à `host`, ou rester en local s'il est vide. */
 interface Pending { host: string; at: number }
 interface Recent { host: string; path: string }
-interface Forward { host: string; local: number; target: string; proc: ChildProcess }
+/** Port redirigé dans ce workspace, à rétablir à la prochaine connexion. */
+interface Saved { host: string; local: number; target: string; auto: boolean }
+interface Forward { host: string; local: number; target: string; proc: ChildProcess; auto: boolean }
 type Node = { k: 'host'; host: Host } | { k: 'recent'; r: Recent } | { k: 'workspace'; host: string; file: string };
 
 const rscode = /rs\s?code/i.test(vscode.env.appName);
@@ -28,8 +32,14 @@ export function activate(ctx: vscode.ExtensionContext) {
   const configFile = () => settings().configFile ?? defaultConfig();
   const hosts = () => readHosts(configFile());
   const changed = new vscode.EventEmitter<Node | undefined>();
-  const forwardsChanged = new vscode.EventEmitter<void>();
   const forwards: Forward[] = [];
+  /** Ports en écoute sur chaque hôte, et ceux à ne pas rediriger seul : déjà là à la connexion, ou arrêtés à la main. */
+  const listening = new Map<string, Listening[]>(), skip = new Map<string, Set<number>>(), watchers = new Map<string, ChildProcess>();
+  const saved = () => ctx.workspaceState.get<Saved[]>('forwards', []);
+  const save = (f: Saved, on: boolean) => ctx.workspaceState.update('forwards', [...saved().filter(x => x.host !== f.host || x.target !== f.target), ...(on ? [{ host: f.host, local: f.local, target: f.target, auto: f.auto }] : [])]);
+  /** Redirections lancées sans qu'on les demande : une à la fois, sans message en cas d'échec. */
+  let queue = Promise.resolve();
+  const later = (f: () => Promise<unknown> | undefined) => { queue = queue.then(f).then(() => {}, e => out.appendLine(String(e))); };
   const askpass = new Askpass();
   askpass.ready.catch(e => out.appendLine(t('Password prompts unavailable: {0}', String(e))));
 
@@ -108,11 +118,17 @@ export function activate(ctx: vscode.ExtensionContext) {
     remoteMode(!!h);
     if (on && !autoPorts.has(h)) {
       autoPorts.add(h);
+      watchPorts(h).catch(fail);
       for (const x of cfg().get<unknown[]>('forwardOnConnect', [])) {
         const p = parsePort(String(x));
         if (p && forwards.some(f => f.host === h && f.local === p.local)) continue; // a survécu à la coupure
-        if (p) startForward(h, p, true).catch(fail); else fail(new Error(t('Invalid port in settings: {0}', String(x))));
+        if (p) startForward(h, p, { quiet: true, keep: false }).catch(fail); else fail(new Error(t('Invalid port in settings: {0}', String(x))));
       }
+      // Ceux redirigés à la main dans ce workspace. Les automatiques reviennent s'ils sont encore utilisés (watchPorts).
+      const fixed = cfg().get<unknown[]>('forwardOnConnect', []).map(x => parsePort(String(x))?.target);
+      for (const s of saved()) if (s.host === h && !s.auto && !fixed.includes(s.target)) later(async () => {
+        if (pool.connected(h) && !forwards.some(f => f.host === h && f.target === s.target)) await startForward(h, await place({ ...s, fixed: false }), { quiet: true, keep: false, background: true });
+      });
     }
     bar.tooltip = !h ? t('Open the SSH menu') : on ? t('Connected to {0}. Click for the SSH menu.', h) : t('Disconnected from {0}. Click for the SSH menu.', h);
     bar.show();
@@ -332,7 +348,9 @@ export function activate(ctx: vscode.ExtensionContext) {
     for (const f of forwards.filter(f => f.host === host)) f.proc.kill();
     for (const [term, h] of terminals) if (h === host) term.dispose();
     await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(x => mine((x.input as { uri?: vscode.Uri } | undefined)?.uri)));
-    autoPorts.delete(host);
+    autoPorts.delete(host); watchers.get(host)?.kill();
+    for (const m of [watchers, listening, skip]) m.delete(host);
+    portsView.refresh();
     if (session === host) session = undefined;
     await ctx.workspaceState.update('session', undefined);
     await pool.disconnect(host);
@@ -441,30 +459,100 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!c) return;
     const v = await vscode.window.showInputBox({
       title: t('Forward a port from {0}', c.host), prompt: t('Remote port, or local port:host:remote port'), placeHolder: '3000', ignoreFocusOut: true,
-      validateInput: s => (parsePort(s) ? undefined : t('Examples: {0}', '3000, 8080:localhost:80')),
+      validateInput: s => (!s || parsePort(s) ? undefined : t('Examples: {0}', '3000, 8080:localhost:80')),
     });
     const p = v && parsePort(v);
-    if (p) await startForward(c.host, p);
+    if (p) await startForward(c.host, await place(p));
   }
 
-  async function startForward(host: string, p: { local: number; target: string }, quiet = false) {
+  async function startForward(host: string, p: { local: number; target: string }, { quiet = false, auto = false, keep = true, background = auto }: { quiet?: boolean; auto?: boolean; keep?: boolean; background?: boolean } = {}) {
     const c = { host };
     if (!(await freePort(p.local))) throw new Error(t('Local port {0} is already in use. Specify another one, for example {1}.', p.local, `${p.local + 1}:${p.target}`));
     // Pas de -N : la session sftp, inutilisée, s'arrête quand l'éditeur disparaît, même s'il plante. Le port est alors libéré.
     const { proc, exit } = await pool.spawn(c.host, ['-s', '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${p.local}:${p.target}`], ['sftp']);
-    const f: Forward = { host: c.host, local: p.local, target: p.target, proc };
+    const f: Forward = { host: c.host, local: p.local, target: p.target, proc, auto };
     let stopped: Error | undefined;
-    exit.then(e => { stopped = e; const i = forwards.indexOf(f); if (i >= 0) { forwards.splice(i, 1); forwardsChanged.fire(); if (!proc.killed) fail(e); } });
+    exit.then(e => { stopped = e; const i = forwards.indexOf(f); if (i >= 0) { forwards.splice(i, 1); portsView.refresh(); if (!proc.killed) fail(e); } });
     // Le port local répond quand la connexion est établie.
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Forwarding port {0}…', p.local), cancellable: true }, async (_p, tok) => {
+    await vscode.window.withProgress({ location: background ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification, title: t('Forwarding port {0}…', p.local), cancellable: true }, async (_p, tok) => {
       tok.onCancellationRequested(() => proc.kill());
       while (!stopped && (await freePort(p.local))) await new Promise(r => setTimeout(r, 200));
     });
     if (stopped) { if (!proc.killed) throw stopped; return; }
-    forwards.push(f); forwardsChanged.fire();
-    const url = `http://localhost:${p.local}`;
-    if (!quiet) void vscode.window.showInformationMessage(t('{0} on {1} is available at {2}.', p.target, c.host, `localhost:${p.local}`), t('Open in Browser')).then(a => (a ? vscode.env.openExternal(vscode.Uri.parse(url)) : undefined));
+    forwards.push(f); portsView.refresh();
+    if (keep) await save(f, true);
+    if (!quiet) void vscode.window.showInformationMessage(t('{0} on {1} is available at {2}.', p.target, c.host, `localhost:${p.local}`), t('Open in Browser')).then(a => (a ? openPort(f) : undefined));
   }
+
+  const openPort = (f: Forward) => vscode.env.openExternal(vscode.Uri.parse(`http://localhost:${f.local}`));
+
+  /** Le même port local que sur le serveur, ou le premier libre ensuite, sauf s'il a été choisi. */
+  async function place(p: { local: number; target: string; fixed: boolean }) {
+    let local = p.local;
+    if (!p.fixed) while (local < p.local + 20 && !(await freePort(local))) local++;
+    return { local, target: p.target };
+  }
+  const forwardDetected = async (host: string, l: Listening, auto = false) => startForward(host, await place({ local: l.port, target: `${l.host}:${l.port}`, fixed: false }), { quiet: true, auto });
+
+  /** Suit les ports du serveur. Ceux ouverts après la connexion sont redirigés, un à la fois. */
+  async function watchPorts(host: string) {
+    const mode = cfg().get<string>('detectPorts', 'forward');
+    if (mode === 'off') return;
+    watchers.get(host)?.kill();
+    const { proc, exit } = await pool.spawn(host, [], ['sh']);
+    watchers.set(host, proc);
+    const waiting = (l: Listening) => {
+      const now = listening.get(host)?.find(x => x.port === l.port);
+      // shortcut: 20 redirections automatiques au plus, une par processus ssh ; à revoir si une seule connexion peut les porter.
+      return watchers.get(host) === proc && !!now && !skip.get(host)?.has(l.port) && !forwards.some(f => f.host === host && servedBy(f.target, [now])) && forwards.filter(f => f.auto).length < 20;
+    };
+    proc.stdout!.setEncoding('utf8').on('data', portsReader(found => {
+      if (watchers.get(host) !== proc) return;
+      listening.set(host, found);
+      const known = skip.get(host);
+      if (!known) { const old = saved().filter(s => s.host === host && s.auto); skip.set(host, new Set(found.filter(l => !old.some(s => servedBy(s.target, [l]))).map(l => l.port))); }
+      else for (const p of known) if (!found.some(l => l.port === p)) known.delete(p);
+      portsView.refresh();
+      if (mode !== 'forward') return;
+      // Un port de passage, ouvert quelques secondes, ne mérite pas de redirection.
+      for (const l of found.filter(waiting)) setTimeout(() => {
+        later(() => (waiting(l) ? forwardDetected(host, l, true).catch(e => { skip.get(host)?.add(l.port); throw e; }) : undefined));
+      }, known ? 4000 : 0);
+    }));
+    proc.stdin!.on('error', () => {}).end(PORTS_SCRIPT);
+    const e = await exit;
+    if (watchers.get(host) !== proc) return;
+    watchers.delete(host); listening.delete(host); portsView.refresh();
+    if (pool.connected(host)) out.appendLine(`${t('Port detection unavailable on {0}', host)} (${e.message})`);
+  }
+
+  function portRows(): Row[] {
+    const host = currentHost(), found = (host && listening.get(host)) || [];
+    const rows = forwards.map((f): Row & { n: number } => {
+      const by = servedBy(f.target, listening.get(f.host) ?? []), [, at, port] = /^(.*):(\d+)$/.exec(f.target)!;
+      return { n: +port, port: at === 'localhost' || at === '127.0.0.1' ? port : f.target, local: f.local, process: by?.process ?? '', origin: f.auto ? t('Auto Forwarded') : t('User Forwarded'), active: !!by };
+    });
+    for (const l of found) if (!forwards.some(f => f.host === host && servedBy(f.target, [l]))) rows.push({ n: l.port, port: l.host === 'localhost' ? String(l.port) : `${l.host}:${l.port}`, key: `${l.host}:${l.port}`, process: l.process, origin: t('Detected'), active: false });
+    return rows.sort((a, b) => a.n - b.n);
+  }
+
+  async function portAction(a: Action) {
+    if (a.cmd === 'add') {
+      const p = parsePort(a.value);
+      portsView.added(p ? undefined : t('Examples: {0}', '3000, 10.10.10.10:2000, 8080:localhost:80'));
+      const h = p && (currentHost() ?? (await context())?.host);
+      if (!h || (!p.fixed && forwards.some(f => f.host === h && f.target === p.target))) return; // déjà dans le tableau
+      return startForward(h, await place(p), { quiet: true });
+    }
+    const host = currentHost();
+    if (a.cmd === 'forward') { const l = host && listening.get(host)?.find(l => `${l.host}:${l.port}` === a.key); return l ? forwardDetected(host, l) : undefined; }
+    const f = forwards.find(f => f.local === a.local);
+    if (!f) return;
+    if (a.cmd === 'open') await openPort(f);
+    else if (a.cmd === 'copy') await vscode.env.clipboard.writeText(`localhost:${f.local}`);
+    else { const l = servedBy(f.target, listening.get(f.host) ?? []); if (l) skip.get(f.host)?.add(l.port); await save(f, false); f.proc.kill(); }
+  }
+  const portsView = new PortsView(portRows, a => { portAction(a).catch(fail); });
 
   async function addHost(): Promise<string | undefined> {
     const v = await vscode.window.showInputBox({ title: t('Add an SSH host'), prompt: t('Server address'), placeHolder: t('user@server.example.com or user@server:2222'), ignoreFocusOut: true, validateInput: s => (parseHost(s) ? undefined : t('Expected format: user@server[:port]')) });
@@ -553,11 +641,6 @@ export function activate(ctx: vscode.ExtensionContext) {
         it.tooltip = help(`${n.r.host}:${shown(n.r.path)}`); it.id = `r:${n.r.host}:${n.r.path}`; it.description = hosts().some(h => h.name === n.r.host) ? shown(n.r.path) : `${n.r.host} ${shown(n.r.path)}`; it.contextValue = 'recent'; it.iconPath = new vscode.ThemeIcon('folder'); return it;
     },
   };
-  const ports: vscode.TreeDataProvider<Forward> = {
-    onDidChangeTreeData: forwardsChanged.event,
-    getChildren: n => (n ? [] : forwards),
-    getTreeItem: f => { const it = new vscode.TreeItem(`localhost:${f.local}`); it.description = `${f.host} → ${f.target}`; it.contextValue = 'port'; it.iconPath = new vscode.ThemeIcon('plug'); return it; },
-  };
 
   const cmd = (id: string, f: (n?: any) => unknown) => vscode.commands.registerCommand('sshRscode.' + id, async (n?: any) => { try { await f(n); } catch (e) { fail(e); } });
   const timer = setInterval(() => {
@@ -565,9 +648,9 @@ export function activate(ctx: vscode.ExtensionContext) {
   }, 8000);
 
   ctx.subscriptions.push(
-    out, bar, new vscode.Disposable(() => overrides.forEach(d => d.dispose())), decorate, vscode.window.registerFileDecorationProvider(decorations), changed, forwardsChanged, askpass, pool, new vscode.Disposable(() => clearInterval(timer)),
+    out, bar, new vscode.Disposable(() => overrides.forEach(d => d.dispose())), decorate, vscode.window.registerFileDecorationProvider(decorations), changed, askpass, pool, new vscode.Disposable(() => clearInterval(timer)),
     vscode.workspace.registerFileSystemProvider(SCHEME, provider, { isCaseSensitive: true }),
-    vscode.window.registerTreeDataProvider('sshRscode.hosts', tree), vscode.window.registerTreeDataProvider('sshRscode.ports', ports),
+    vscode.window.registerTreeDataProvider('sshRscode.hosts', tree), vscode.window.registerWebviewViewProvider('sshRscode.ports', portsView),
     vscode.window.onDidChangeActiveTextEditor(status), vscode.workspace.onDidChangeWorkspaceFolders(() => { status(); heal().catch(fail); }),
     vscode.workspace.onDidSaveTextDocument(d => { if (d.uri.fsPath === vscode.Uri.file(configFile()).fsPath) changed.fire(undefined); }),
     vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('sshRscode')) changed.fire(undefined); }),
@@ -576,7 +659,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     vscode.window.onDidCloseTerminal(x => { terminals.delete(x); ends.get(x)?.(); ends.delete(x); }),
     cmd('terminal', n => terminal(n)), cmd('localTerminal', () => localTerminal()),
     cmd('sameHost', () => { const name = currentHost(); return name ? connect({ k: 'host', host: { name } }, 'new') : connect(undefined, 'new'); }),
-    cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward), cmd('stopForward', (f?: Forward) => f?.proc.kill()),
+    cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward),
     cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => { changed.fire(undefined); for (const h of new Set([...hosts().map(h => h.name), currentHost()])) if (h && pool.connected(h)) void scan(h); }),
     cmd('disconnect', disconnect), cmd('reconnect', () => reconnect()),
     cmd('forget', n => setRecents(recents().filter(r => r.host !== n?.r?.host || r.path !== n?.r?.path))), cmd('log', () => out.show()),
@@ -590,12 +673,6 @@ export function activate(ctx: vscode.ExtensionContext) {
 const shown = (p: string) => { const f = parseVirtual(p)?.file; return !f ? p : f.startsWith('[') ? (JSON.parse(f) as { path: string }[]).map(x => x.path).join(', ') : f; };
 
 function describe(h: Host) { const a = [h.user, h.hostName].filter(Boolean).join('@'); return a === h.name ? '' : a; }
-
-export function parsePort(s: string): { local: number; target: string } | undefined {
-  const m = /^(\d+)(?::([\w.-]+):(\d+))?$/.exec(s.trim());
-  if (!m || [m[1], m[3] ?? m[1]].some(p => +p < 1 || +p > 65535)) return;
-  return { local: +m[1], target: `${m[2] ?? 'localhost'}:${m[3] ?? m[1]}` };
-}
 
 export function parseHost(s: string): { user?: string; host: string; port?: string } | undefined {
   const m = /^(?:ssh\s+)?(?:([\w.][\w.-]*)@)?([\w.][\w.-]*)(?::(\d{1,5}))?$/.exec(s.trim());

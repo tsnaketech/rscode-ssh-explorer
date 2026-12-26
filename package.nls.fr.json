@@ -7,7 +7,6 @@
   "cmd.terminal": "Ouvrir un terminal distant",
   "cmd.search": "Rechercher dans les fichiers distants…",
   "cmd.forward": "Rediriger un port…",
-  "cmd.stopForward": "Arrêter la redirection",
   "cmd.addHost": "Ajouter un hôte…",
   "cmd.openConfig": "Ouvrir la configuration SSH",
   "cmd.refresh": "Actualiser",
@@ -16,9 +15,8 @@
   "cmd.forget": "Retirer des dossiers récents",
   "cmd.log": "Afficher le journal",
   "view.container": "Explorateur distant",
-  "view.ports": "Ports redirigés",
+  "view.ports": "Ports",
   "welcome.hosts": "Aucun hôte trouvé dans votre configuration SSH.\n[Ajouter un hôte](command:sshRscode.addHost)\n[Ouvrir la configuration](command:sshRscode.openConfig)",
-  "welcome.ports": "Aucun port redirigé.\n[Rediriger un port](command:sshRscode.forward)",
   "config.sshPath": "Exécutable ssh à utiliser.",
   "config.configFile": "Chemin complet du fichier de configuration SSH. Vide : ~/.ssh/config.",
   "config.connectTimeout": "Délai de connexion, en secondes.",
@@ -27,5 +25,9 @@
   "cmd.localTerminal": "Ouvrir un terminal local",
   "cmd.sameHost": "Nouvelle fenêtre sur le même hôte",
   "cmd.settings": "Paramètres",
-  "config.forwardOnConnect": "Ports à rediriger après la connexion, par exemple 3000 ou 8080:localhost:80."
+  "config.forwardOnConnect": "Ports à rediriger après la connexion, par exemple 3000 ou 8080:localhost:80.",
+  "config.detectPorts": "Ports ouverts sur le serveur (Linux).",
+  "config.detectPorts.forward": "Les lister et rediriger ceux ouverts après la connexion.",
+  "config.detectPorts.list": "Les lister seulement.",
+  "config.detectPorts.off": "Ne pas les chercher."
 }

@@ -27,6 +27,7 @@ If the connection drops, or when a remote window is reopened without it, a dialo
 ## Terminals and ports
 
 While connected, the `+` button, the Terminal menu and the shortcut open a terminal on the server. For one on your machine: `SSH: Open Local Terminal`.
+The **Ports** tab, next to the terminal, lists the ports in use on the server (Linux) and those forwarded to your machine. Ports opened after connecting are forwarded automatically; set `sshRscode.detectPorts` to `list` or `off` to change that. Forwarded ports are remembered for each workspace and come back when it is opened again, until you stop them. Only programs of your own account show their name, unless you connect as root.
 `sshRscode.forwardOnConnect` forwards ports as soon as you connect.
 
 ## Requirements

@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {
@@ -38,6 +38,13 @@
           "title": "%view.container%",
           "icon": "$(remote-explorer)"
         }
+      ],
+      "panel": [
+        {
+          "id": "sshRscodePorts",
+          "title": "%view.ports%",
+          "icon": "$(plug)"
+        }
       ]
     },
     "views": {
@@ -46,12 +53,14 @@
           "id": "sshRscode.hosts",
           "name": "SSH",
           "icon": "$(remote-explorer)"
-        },
+        }
+      ],
+      "sshRscodePorts": [
         {
           "id": "sshRscode.ports",
           "name": "%view.ports%",
           "icon": "$(plug)",
-          "visibility": "collapsed"
+          "type": "webview"
         }
       ]
     },
@@ -59,10 +68,6 @@
       {
         "view": "sshRscode.hosts",
         "contents": "%welcome.hosts%"
-      },
-      {
-        "view": "sshRscode.ports",
-        "contents": "%welcome.ports%"
       }
     ],
     "commands": [
@@ -107,12 +112,6 @@
         "title": "%cmd.forward%",
         "category": "SSH",
         "icon": "$(add)"
-      },
-      {
-        "command": "sshRscode.stopForward",
-        "title": "%cmd.stopForward%",
-        "category": "SSH",
-        "icon": "$(close)"
       },
       {
         "command": "sshRscode.addHost",
@@ -187,11 +186,6 @@
           "command": "sshRscode.refresh",
           "when": "view == sshRscode.hosts",
           "group": "navigation@3"
-        },
-        {
-          "command": "sshRscode.forward",
-          "when": "view == sshRscode.ports",
-          "group": "navigation"
         }
       ],
       "view/item/context": [
@@ -234,20 +228,11 @@
           "command": "sshRscode.forget",
           "when": "viewItem == recent",
           "group": "3_end"
-        },
-        {
-          "command": "sshRscode.stopForward",
-          "when": "viewItem == port",
-          "group": "inline"
         }
       ],
       "commandPalette": [
         {
           "command": "sshRscode.forget",
-          "when": "false"
-        },
-        {
-          "command": "sshRscode.stopForward",
           "when": "false"
         }
       ]
@@ -285,6 +270,22 @@
           "default": [],
           "scope": "machine",
           "description": "%config.forwardOnConnect%"
+        },
+        "sshRscode.detectPorts": {
+          "type": "string",
+          "enum": [
+            "forward",
+            "list",
+            "off"
+          ],
+          "enumDescriptions": [
+            "%config.detectPorts.forward%",
+            "%config.detectPorts.list%",
+            "%config.detectPorts.off%"
+          ],
+          "default": "forward",
+          "scope": "machine",
+          "description": "%config.detectPorts%"
         }
       }
     },
