@@ -88,6 +88,12 @@
   "Auto Forwarded": "Redirigé automatiquement",
   "User Forwarded": "Redirigé par l'utilisateur",
   "Detected": "Détecté",
+  "Run a workspace task…": "Exécuter une tâche du workspace…",
+  "Don't Allow": "Ne pas autoriser",
+  "Allow this workspace to run tasks on {0} each time it opens?": "Autoriser ce workspace à lancer des tâches sur {0} à chaque ouverture ?",
+  "Run a task on {0}": "Exécuter une tâche sur {0}",
+  "This workspace has no task to run on the server.": "Ce workspace n'a aucune tâche à exécuter sur le serveur.",
+  "Task ended (code {0}). Press Enter to close.": "Tâche terminée (code {0}). Appuyez sur Entrée pour fermer.",
   "Port detection unavailable on {0}": "Détection des ports indisponible sur {0}",
   "Port number or address (e.g. 3000 or 10.10.10.10:2000)": "Numéro de port ou adresse (ex. 3000 ou 10.10.10.10:2000)"
 }

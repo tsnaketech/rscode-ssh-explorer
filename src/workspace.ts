@@ -8,6 +8,8 @@ import type { Pool } from './connection';
 
 export interface Folder { name: string; path: string }
 const ROOT = '/.rssh-workspace';
+/** Clé des tâches dans le fichier local. Sous `tasks`, l'éditeur les lancerait sur l'ordinateur au lieu du serveur. */
+export const TASKS = 'sshRscode.tasks';
 
 /** JSON avec commentaires et virgules finales, comme l'accepte VS Code. */
 export function parseJsonc(text: string): any {
@@ -65,10 +67,15 @@ export function rootPath(authority: string, p: string): string | undefined {
 /**
  * Contenu du .code-workspace local qui présente `list` comme de vraies racines, que RSCode sait réordonner.
  * `old` est sa version précédente : elle garde l'ordre choisi par l'utilisateur. Undefined s'il manque des lettres.
+ * `source` est le fichier d'origine : ses réglages passent avant ceux de `old`, ses tâches les remplacent.
  */
-export function rootsFile(host: string, list: Folder[], old: string | undefined, free: (letter: string) => boolean): string | undefined {
+export function rootsFile(host: string, list: Folder[], old: string | undefined, free: (letter: string) => boolean, source?: string): string | undefined {
   let ws: any = {};
   try { if (old) ws = parseJsonc(old) ?? {}; } catch { /* fichier abîmé : on le refait */ }
+  try {
+    const from = source && parseJsonc(source);
+    if (from) ws = { ...ws, settings: { ...ws.settings, ...from.settings }, [TASKS]: from[TASKS] ?? from.tasks };
+  } catch { /* illisible : on garde la version précédente */ }
   const entries: any[] = Array.isArray(ws.folders) ? ws.folders : [];
   const known = entries.flatMap(f => { const m = ROOT_URI.exec(f?.uri ?? ''), p = m && rootBase(decodeURIComponent(m[1])); return p ? [{ path: p, letter: m[2].toLowerCase() }] : []; });
   const letters = new Set([...'zyxwvutsrqponmlkjihgfedcba'].filter(free));

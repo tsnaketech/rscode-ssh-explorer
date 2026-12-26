@@ -30,6 +30,10 @@ While connected, the `+` button, the Terminal menu and the shortcut open a termi
 The **Ports** tab, next to the terminal, lists the ports in use on the server (Linux) and those forwarded to your machine. Ports opened after connecting are forwarded automatically; set `sshRscode.detectPorts` to `list` or `off` to change that. Forwarded ports are remembered for each workspace and come back when it is opened again, until you stop them. Only programs of your own account show their name, unless you connect as root.
 `sshRscode.forwardOnConnect` forwards ports as soon as you connect.
 
+## Workspace tasks
+
+The tasks of a `.code-workspace` file run on the server, in terminals with their name, icon and color. Those with `"runOn": "folderOpen"` start once you are connected, if the workspace is trusted. You are asked first, once per workspace and again if these tasks change. In your user settings, `task.allowAutomaticTasks` set to `on` or `off` answers for every workspace; the editor ignores it in a workspace file. For the others: `SSH: Run Workspace Task…`.
+
 ## Requirements
 
 `ssh` on your machine, and SFTP enabled on the server (the OpenSSH default).
@@ -40,7 +44,8 @@ Nothing is installed on the server: there is no `.vscode-server` equivalent. On 
 
 ## Limitations
 
-- In RSCode on Windows, the folders of a `.code-workspace` can be reordered by dragging. The order is kept on your machine; the original file is not changed. Elsewhere they appear as one folder that groups them. The file's settings and tasks are not applied.
+- In RSCode on Windows, the folders of a `.code-workspace` can be reordered by dragging. The order is kept on your machine; the original file is not changed. Elsewhere they appear as one folder that groups them. With several folders, the file's settings are applied there too, and are read again each time you open the workspace from the original file or from the Remote Explorer.
+- Tasks: only `shell` and `process` tasks of the `.code-workspace` file, not those of `tasks.json`. `${workspaceFolder}` is the only variable replaced, and problem matchers are ignored.
 - Language extensions, Git and debuggers do not run on the server. Use the remote terminal.
 - The built-in Search view does not cover remote folders. Run `SSH: Search in Remote Files…`.
 - Files are rewritten in place to keep permissions and links. If the connection drops during a save, save again.

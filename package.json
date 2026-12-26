@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {
@@ -100,6 +100,11 @@
         "title": "%cmd.terminal%",
         "category": "SSH",
         "icon": "$(terminal)"
+      },
+      {
+        "command": "sshRscode.runTask",
+        "title": "%cmd.runTask%",
+        "category": "SSH"
       },
       {
         "command": "sshRscode.search",
