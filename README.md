@@ -39,7 +39,7 @@ Nothing is installed on the server: there is no `.vscode-server` equivalent. On 
 
 ## Limitations
 
-- A `.code-workspace` with several folders appears as one folder that groups them. Its settings are not applied.
+- In RSCode on Windows, the folders of a `.code-workspace` can be reordered by dragging. The order is kept on your machine; the original file is not changed. Elsewhere they appear as one folder that groups them. The file's settings and tasks are not applied.
 - Language extensions, Git and debuggers do not run on the server. Use the remote terminal.
 - The built-in Search view does not cover remote folders. Run `SSH: Search in Remote Files…`.
 - Files are rewritten in place to keep permissions and links. If the connection drops during a save, save again.

@@ -1,8 +1,9 @@
 // RSCode ne sait pas ouvrir un .code-workspace distant : il perd l'hôte et plante au premier clic.
-// Un workspace à plusieurs dossiers est donc présenté comme un seul dossier virtuel qui les regroupe :
+// Sous Windows, il reçoit de vraies racines par un fichier local (voir rootsFile). Ailleurs, un workspace à plusieurs
+// dossiers est présenté comme un seul dossier virtuel qui les regroupe :
 //   /.rssh-workspace/<chemin du fichier en hexadécimal>/<nom>/<dossier>/…
 import { posix } from 'node:path';
-import { decodeHost } from './config';
+import { decodeHost, encodeHost } from './config';
 import type { Pool } from './connection';
 
 export interface Folder { name: string; path: string }
@@ -51,6 +52,36 @@ export function sshRemoteHost(authority: string): string | undefined {
 
 export const virtualPath = (file: string) => `${ROOT}/${Buffer.from(file).toString('hex')}/${posix.basename(file, '.code-workspace') || 'workspace'}`;
 
+// Un clic ou un glisser sur une racine distante fait planter RSCode (jusqu'à 1.151.0.5) s'il lui trouve un dossier parent.
+// Une lettre de lecteur n'en a pas : rssh://<hôte>+<chemin réel en hexadécimal>/z:/…
+const ROOT_URI = /^rssh:\/\/([^/]+)\/([a-z])(?::|%3A)\/?$/i;
+const rootBase = (authority: string) => { const m = /^[^+]+\+((?:[0-9a-f]{2})+)$/i.exec(authority); return m ? Buffer.from(m[1], 'hex').toString() : undefined; };
+/** Chemin réel sous une racine de ce type, undefined pour toute autre adresse. */
+export function rootPath(authority: string, p: string): string | undefined {
+  const base = rootBase(authority), m = /^\/[a-z]:(\/.*)?$/i.exec(p);
+  return base && m ? posix.join(base, m[1] ?? '').replace(/(.)\/$/, '$1') : undefined;
+}
+
+/**
+ * Contenu du .code-workspace local qui présente `list` comme de vraies racines, que RSCode sait réordonner.
+ * `old` est sa version précédente : elle garde l'ordre choisi par l'utilisateur. Undefined s'il manque des lettres.
+ */
+export function rootsFile(host: string, list: Folder[], old: string | undefined, free: (letter: string) => boolean): string | undefined {
+  let ws: any = {};
+  try { if (old) ws = parseJsonc(old) ?? {}; } catch { /* fichier abîmé : on le refait */ }
+  const entries: any[] = Array.isArray(ws.folders) ? ws.folders : [];
+  const known = entries.flatMap(f => { const m = ROOT_URI.exec(f?.uri ?? ''), p = m && rootBase(decodeURIComponent(m[1])); return p ? [{ path: p, letter: m[2].toLowerCase() }] : []; });
+  const letters = new Set([...'zyxwvutsrqponmlkjihgfedcba'].filter(free));
+  if (list.length > letters.size) return;
+  const rank = (f: Folder) => { const i = known.findIndex(k => k.path === f.path); return i < 0 ? known.length : i; };
+  const kept = new Map<Folder, string>();
+  for (const f of list) { const l = known.find(k => k.path === f.path)?.letter; if (l && letters.delete(l)) kept.set(f, l); }
+  const spare = [...letters];
+  const folders = [...list].sort((a, b) => rank(a) - rank(b)).map(f => ({ name: f.name, uri: `rssh://${encodeHost(host)}+${Buffer.from(f.path).toString('hex')}/${kept.get(f) ?? spare.shift()}:/` }));
+  // Les dossiers locaux ajoutés à la main restent.
+  return JSON.stringify({ ...ws, folders: [...folders, ...entries.filter(f => !/^rssh:/i.test(f?.uri ?? ''))] }, null, 2) + '\n';
+}
+
 export type Virtual = { file?: string; folder?: string; rest: string };
 /** Undefined pour un chemin ordinaire. Sans `file`, c'est un dossier intermédiaire vide. */
 export function parseVirtual(p: string): Virtual | undefined {
@@ -85,11 +116,11 @@ export function planWindow(w: WindowState): Plan {
   if (!w.rscode && w.remoteName) return { do: 'nothing' };
   const own = (s?: string) => s === 'rssh';
   const lost = w.folders.some(f => f.scheme === 'vscode-remote' || (w.windows && f.scheme === 'file' && /^[\\/](?![\\/])/.test(f.fsPath)));
-  const grouped = w.folders.some(f => own(f.scheme)) && (w.folders.length > 1 || !!w.workspace);
+  const grouped = w.folders.some(f => own(f.scheme) && rootPath(f.authority, f.path) === undefined) && (w.folders.length > 1 || !!w.workspace);
   if (!lost && !grouped && !own(w.workspace?.scheme)) return { do: 'nothing' };
   const remote = w.folders.flatMap(f => {
     const host = own(f.scheme) ? decodeHost(f.authority) : f.scheme === 'vscode-remote' ? sshRemoteHost(f.authority) : undefined;
-    return host ? [{ host, path: f.path, name: f.name }] : [];
+    return host ? [{ host, path: rootPath(f.authority, f.path) ?? f.path, name: f.name }] : [];
   });
   const host = remote[0]?.host, list = named(remote.filter(f => f.host === host));
   if (host && list.length) return { do: 'reopen', host, list };

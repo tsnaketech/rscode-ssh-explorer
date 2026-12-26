@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import * as vscode from 'vscode';
 import { decodeHost, encodeHost } from './config';
 import type { Pool } from './connection';
-import { parseVirtual, readFolders, type Folder } from './workspace';
+import { parseVirtual, readFolders, rootPath, type Folder } from './workspace';
 import { Flag, isDir, isFile, isLink, SftpError, type Attrs } from './sftp';
 import { t } from './i18n';
 
@@ -33,6 +33,7 @@ export class Provider implements vscode.FileSystemProvider {
 
   /** Chemin réel sur le serveur, ou undefined pour un niveau purement virtuel. */
   async real(uri: vscode.Uri): Promise<string | undefined> {
+    if (uri.authority.includes('+')) return rootPath(uri.authority, uri.path);
     const v = parseVirtual(uri.path);
     if (!v) return uri.path;
     if (!v.file || !v.folder) return undefined;
@@ -114,7 +115,7 @@ export class Provider implements vscode.FileSystemProvider {
   }
 
   /** Les dossiers réunis par un workspace ne se suppriment ni ne se renomment depuis la vue. */
-  private guard(uri: vscode.Uri) { const v = parseVirtual(uri.path); if (v && !v.rest.replace(/\/$/, '')) throw vscode.FileSystemError.NoPermissions(uri); }
+  private guard(uri: vscode.Uri) { if (uri.authority.includes('+') && !/^\/[^/]+\/./.test(uri.path)) throw vscode.FileSystemError.NoPermissions(uri); const v = parseVirtual(uri.path); if (v && !v.rest.replace(/\/$/, '')) throw vscode.FileSystemError.NoPermissions(uri); }
 
   async delete(uri: vscode.Uri, o: { recursive: boolean }) {
     this.guard(uri);
@@ -125,7 +126,7 @@ export class Provider implements vscode.FileSystemProvider {
 
   async rename(a: vscode.Uri, b: vscode.Uri, o: { overwrite: boolean }) {
     this.guard(a); this.guard(b);
-    if (a.authority !== b.authority) throw new Error(t('Cannot move files between two hosts.'));
+    if (hostOf(a) !== hostOf(b)) throw new Error(t('Cannot move files between two hosts.'));
     await this.run(a, async (s, from) => {
       const to = await this.real(b);
       if (to === undefined) throw vscode.FileSystemError.NoPermissions(b);

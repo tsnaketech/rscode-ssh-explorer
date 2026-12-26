@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- New: in RSCode on Windows, the folders of a remote workspace are real workspace folders. Drag them to change their order, which is kept.
+- Files can be moved between them.
+
 ## 0.5.1
 
 - New: when the connection drops, or a remote window is reopened without it, a dialog offers to reconnect or to return to a local window. `SSH: Reconnect` does it later.
