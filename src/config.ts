@@ -58,6 +58,7 @@ export function encodeHost(h: string): string {
   return /^[a-z0-9._-]+$/.test(h) && !h.startsWith('x--') ? h : 'x--' + Buffer.from(h).toString('hex');
 }
 export function decodeHost(a: string): string {
+  a = a.split('+')[0]; // la suite désigne une racine de workspace (voir rootPath)
   return /^x--([0-9a-f]{2})+$/i.test(a) ? Buffer.from(a.slice(3), 'hex').toString() : a;
 }
 

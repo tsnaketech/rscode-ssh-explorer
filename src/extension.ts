@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
@@ -8,7 +9,7 @@ import { Askpass } from './askpass';
 import { decodeHost, defaultConfig, destination, encodeHost, readHosts, shq, type Host } from './config';
 import { Pool, sshArgs, type Settings } from './connection';
 import { setTranslator, t } from './i18n';
-import { findWorkspaces, parseVirtual, planWindow, virtualList, virtualPath } from './workspace';
+import { findWorkspaces, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
 
 /** Consigne pour la fenêtre suivante : se connecter à `host`, ou rester en local s'il est vide. */
@@ -16,6 +17,8 @@ interface Pending { host: string; at: number }
 interface Recent { host: string; path: string }
 interface Forward { host: string; local: number; target: string; proc: ChildProcess }
 type Node = { k: 'host'; host: Host } | { k: 'recent'; r: Recent } | { k: 'workspace'; host: string; file: string };
+
+const rscode = /rs\s?code/i.test(vscode.env.appName);
 
 export function activate(ctx: vscode.ExtensionContext) {
   setTranslator((m, ...a) => vscode.l10n.t(m, ...a));
@@ -166,12 +169,29 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   async function remember(r: Recent) { await setRecents([r, ...recents().filter(x => x.host !== r.host || x.path !== r.path)].slice(0, 30)); }
 
+  /** RSCode sous Windows : fichier local dont les racines se réordonnent à la souris. Undefined pour un dossier ordinaire. */
+  async function rootsUri(r: Recent): Promise<vscode.Uri | undefined> {
+    const v = parseVirtual(r.path);
+    if (!rscode || process.platform !== 'win32' || !v?.file || v.folder) return;
+    if (!v.file.startsWith('[')) await link(r.host);
+    const list = await provider.folders(r.host, v.file);
+    const dir = path.join(ctx.globalStorageUri.fsPath, 'workspaces', createHash('sha256').update(r.host + '\0' + v.file).digest('hex').slice(0, 16));
+    const file = path.join(dir, path.posix.basename(r.path).replace(/[<>:"\\|?*\x00-\x1f]/g, '-') + '.code-workspace');
+    const old = await fs.promises.readFile(file, 'utf8').catch(e => { if (e.code === 'ENOENT') return undefined; throw e; });
+    const text = rootsFile(r.host, list, old, l => !fs.existsSync(l + ':\\'));
+    if (!text) return;
+    await fs.promises.mkdir(dir, { recursive: true });
+    if (text !== old) await fs.promises.writeFile(file, text);
+    return vscode.Uri.file(file);
+  }
+
   async function openFolder(r: Recent, how: 'reuse' | 'new') {
+    const roots = await rootsUri(r);
     await remember(r);
     await ctx.workspaceState.update('session', undefined);
     // Lu par la fenêtre qui s'ouvre : ce dossier vient d'être demandé, elle se connecte sans question.
     await ctx.globalState.update('pending', { host: r.host, at: Date.now() } satisfies Pending);
-    const uri = toUri(r.host, r.path);
+    const uri = roots ?? toUri(r.host, r.path);
     await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: how === 'new', forceReuseWindow: how === 'reuse' });
   }
 
@@ -201,7 +221,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     const all = folders(), ws = vscode.workspace.workspaceFile, { appName, remoteName } = vscode.env;
     out.appendLine(`SSH Explorer ${ctx.extension.packageJSON.version}, ${appName}${remoteName ? ` (${remoteName})` : ''}, workspace : ${ws ?? 'aucun'}, dossiers : ${all.map(f => f.uri).join(' ') || 'aucun'}`);
     const plan = planWindow({
-      rscode: /rs\s?code/i.test(appName), remoteName, windows: process.platform === 'win32',
+      rscode, remoteName, windows: process.platform === 'win32',
       workspace: ws, folders: all.map(f => ({ scheme: f.uri.scheme, authority: f.uri.authority, path: f.uri.path, fsPath: f.uri.fsPath, name: f.name })),
     });
     if (plan.do === 'nothing') return false;
@@ -326,14 +346,20 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   /** Hôte et dossier d'une action : l'élément cliqué, sinon le dossier ouvert, sinon une question. */
-  async function context(n?: Node): Promise<{ host: string; path?: string; dirs?: string[]; open?: (abs: string) => string } | undefined> {
+  async function context(n?: Node): Promise<{ host: string; path?: string; dirs?: string[]; open?: (abs: string) => vscode.Uri } | undefined> {
+    const u = n ? undefined : currentUri(), here = u && rootPath(u.authority, u.path);
+    if (u && here) {
+      const roots = folders().flatMap(f => { const p = hostOf(f.uri) === hostOf(u) && rootPath(f.uri.authority, f.uri.path); return p ? [{ p, uri: f.uri }] : []; }).sort((a, b) => b.p.length - a.p.length);
+      const open = (abs: string) => { const r = roots.find(r => abs.startsWith(r.p.replace(/\/$/, '') + '/')); return r ? vscode.Uri.joinPath(r.uri, abs.slice(r.p.length)) : toUri(hostOf(u), abs); };
+      return { host: hostOf(u), path: here, dirs: roots.length ? roots.map(r => r.p) : undefined, open };
+    }
     const c = await rawContext(n), v = c?.path && parseVirtual(c.path);
     if (!c || !v) return c;
     if (v.file && !v.folder) {
       if (n) await link(c.host); // élément cliqué : l'hôte a pu être quitté
       const list = await provider.folders(c.host, v.file), root = v.file.startsWith('[') ? virtualList(path.posix.basename(c.path!), list) : virtualPath(v.file);
       // Un résultat s'ouvre sous le dossier virtuel, pour ne pas afficher deux fois le même fichier.
-      const open = (abs: string) => { const f = list.find(f => abs.startsWith(f.path.replace(/\/$/, '') + '/')); return f ? path.posix.join(root, f.name, abs.slice(f.path.length)) : abs; };
+      const open = (abs: string) => { const f = list.find(f => abs.startsWith(f.path.replace(/\/$/, '') + '/')); return toUri(c.host, f ? path.posix.join(root, f.name, abs.slice(f.path.length)) : abs); };
       return { host: c.host, path: v.file.startsWith('[') ? list[0].path : path.posix.dirname(v.file), dirs: list.map(f => f.path), open };
     }
     return { host: c.host, path: await provider.real(toUri(c.host, c.path!)) };
@@ -405,7 +431,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     });
     if (!items.length) return void vscode.window.showInformationMessage(t('No results for "{0}".', q));
     const r = await vscode.window.showQuickPick(items, { title: items.length >= 2000 ? t('{0} results, list truncated', items.length) : t('Results: {0}', items.length), matchOnDescription: true });
-    if (r) await vscode.window.showTextDocument(toUri(c.host, (c.open ?? (x => x))(path.posix.resolve(dir, r.file))), { selection: new vscode.Range(r.line, 0, r.line, 0) });
+    if (r) await vscode.window.showTextDocument((c.open ?? (x => toUri(c.host, x)))(path.posix.resolve(dir, r.file)), { selection: new vscode.Range(r.line, 0, r.line, 0) });
   }
 
   const freePort = (wanted: number) => new Promise<boolean>(ok => { const s = net.createServer(); s.once('error', () => ok(false)); s.listen(wanted, '127.0.0.1', () => s.close(() => ok(true))); });

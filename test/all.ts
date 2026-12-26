@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { Askpass } from '../src/askpass';
 import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
-import { findWorkspaces, named, parseVirtual, planWindow, readFolders, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
+import { findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, virtualList, virtualPath } from '../src/workspace';
 import { Pool } from '../src/connection';
 import { Flag, isDir, isLink } from '../src/sftp';
 
@@ -28,6 +28,22 @@ async function main() {
     const l = named([{ path: '/opt/app', name: 'app' }, { path: '/srv/app', name: 'app' }]); assert.deepEqual(l.map(x => x.name), ['app', 'app (2)']); assert.deepEqual(JSON.parse(parseVirtual(virtualList('x', l) + '/app')!.file!), l);
     const v = virtualPath('/opt/é.code-workspace');
     assert.deepEqual(parseVirtual(v), { file: '/opt/é.code-workspace', folder: undefined, rest: '' }); assert.deepEqual(parseVirtual(v + '/app/a/b'), { file: '/opt/é.code-workspace', folder: 'app', rest: '/a/b' }); assert.equal(parseVirtual('/opt'), undefined);
+  });
+  await step('racines : ordre conservé, chemins réels', () => {
+    const l = [{ name: 'HomeUser', path: '/home/user' }, { name: 'Project', path: '/home/user/project' }, { name: 'opt', path: '/opt' }];
+    const make = (list = l, old?: string, free = (_: string) => true) => JSON.parse(rootsFile('Srv:22', list, old, free) ?? 'null');
+    const a = make(), names = (w: any) => w.folders.map((f: any) => f.name), auth = (f: any) => /^rssh:\/\/([^/]+)(.*)$/.exec(f.uri)!;
+    assert.deepEqual(names(a), ['HomeUser', 'Project', 'opt']); assert.equal(decodeHost(auth(a.folders[0])[1]), 'Srv:22');
+    assert.deepEqual(a.folders.map((f: any) => rootPath(auth(f)[1], auth(f)[2] + 'x/y')), ['/home/user/x/y', '/home/user/project/x/y', '/opt/x/y']);
+    const moved = { settings: { a: 1 }, folders: [a.folders[2], a.folders[0], { path: 'C:/local' }, a.folders[1]] };
+    const b = make([...l, { name: 'srv', path: '/srv' }], JSON.stringify(moved));
+    assert.deepEqual(names(b), ['opt', 'HomeUser', 'Project', 'srv', undefined]); assert.equal(b.folders[0].uri, a.folders[2].uri); assert.equal(b.settings.a, 1);
+    assert.equal(new Set(b.folders.slice(0, 4).map((f: any) => auth(f)[2])).size, 4);
+    assert.deepEqual(names(make(l, '{abîmé')), names(a)); assert.equal(make(l, undefined, x => x === 'z'), null);
+    assert.equal(rootPath('srv+2f', '/z:/etc'), '/etc'); assert.equal(rootPath('srv+2f', '/z:/'), '/'); assert.equal(rootPath('srv', '/z:/etc'), undefined);
+    const w = a.folders.map((f: any) => ({ scheme: 'rssh', authority: auth(f)[1], path: '/z:/', fsPath: 'z:\\', name: f.name })), base = { rscode: true, windows: true, workspace: { scheme: 'file', path: '/c:/x.code-workspace' } };
+    assert.equal(planWindow({ ...base, folders: w }).do, 'nothing');
+    assert.deepEqual(planWindow({ ...base, folders: [...w, { scheme: 'rssh', authority: encodeHost('Srv:22'), path: '/srv', fsPath: '', name: 'srv' }] }), { do: 'reopen', host: 'Srv:22', list: [...l, { name: 'srv', path: '/srv' }] });
   });
   await step('fenêtres : RSCode repris, WSL et conteneurs intacts', () => {
     const f = (scheme: string, authority: string, path: string, fsPath = path) => ({ scheme, authority, path, fsPath, name: path.split('/').pop()! });

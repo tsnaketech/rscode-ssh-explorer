@@ -48,7 +48,7 @@ Rien n'est installé sur le serveur : pas d'équivalent de `.vscode-server`. Sur
 
 ## Limites
 
-- Un `.code-workspace` à plusieurs dossiers apparaît comme un seul dossier qui les réunit. Ses réglages ne sont pas appliqués.
+- Dans RSCode sous Windows, les dossiers d'un `.code-workspace` se réordonnent à la souris. L'ordre est gardé sur votre poste, sans modifier le fichier d'origine. Ailleurs, ils apparaissent comme un seul dossier qui les réunit. Les réglages et les tâches du fichier ne sont pas appliqués.
 - Les extensions (Python, Rust, etc.), Git et le débogueur ne tournent pas sur le serveur. Utilisez le terminal distant pour ces tâches.
 - La recherche intégrée ne parcourt pas les dossiers distants : utilisez `SSH: Rechercher dans les fichiers distants…`.
 - Un fichier est réécrit en place, ce qui conserve ses droits et ses liens. Si la connexion tombe pendant l'enregistrement, réenregistrez-le.
