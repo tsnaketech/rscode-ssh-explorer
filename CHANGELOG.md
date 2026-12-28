@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+- New: in a remote terminal, Ctrl+click (Cmd+click on macOS) a file name to open the file, at the right line for `file:12:3`.
+
 ## 0.5.4
 
 - New: tasks of a `.code-workspace` file run on the server. Those with `"runOn": "folderOpen"` start once connected, in a trusted workspace and with your agreement. `SSH: Run Workspace Task…` runs the others.

@@ -18,6 +18,7 @@ Use `pnpm`, never `npm`.
 - `src/sftp.ts`: SFTP v3 client
 - `src/ports.ts`: ports in use on the server; `src/portsView.ts`: the Ports tab (webview, server text through `textContent` only)
 - `src/provider.ts`: file system for `rssh://`
+- `src/links.ts`: file names in remote terminals (Ctrl+click), current folder of the shell
 - `src/tasks.ts`: tasks of a `.code-workspace` file, turned into remote commands
 - `src/workspace.ts`: `.code-workspace` files and windows RSCode cannot read
 - `src/askpass.ts`: password and fingerprint prompts

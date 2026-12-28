@@ -9,6 +9,7 @@ import { Pool } from '../src/connection';
 import { parsePort, parsePorts, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
 import { readTasks, taskCommand } from '../src/tasks';
 import { Flag, isDir, isLink } from '../src/sftp';
+import { candidates, fileLinks, markShell, shellCwd, shellPid } from '../src/links';
 
 const step = async (n: string, f: () => unknown) => { try { await f(); console.log('ok   ' + n); } catch (e) { console.log('FAIL ' + n, e); process.exitCode = 1; } };
 const B = '/home/tester/essai';
@@ -109,6 +110,25 @@ async function main() {
   await step('espaces de travail du serveur', async () => {
     await pool.exec('Cle', `cd ${B} && mkdir -p w/trop/loin .cache node_modules && touch "w/l'é 1.code-workspace" a.code-workspace w/trop/loin/x.code-workspace .cache/x.code-workspace node_modules/x.code-workspace`);
     assert.deepEqual(await findWorkspaces(pool, 'Cle'), [B + '/a.code-workspace', B + "/w/l'é 1.code-workspace"]);
+  });
+  await step('terminal : noms de fichiers dans une ligne', () => {
+    const c = (l: string) => candidates(l).map(x => { assert.equal(l.slice(x.start, x.start + x.path.length), x.path); return [x.path, x.line, x.column].filter(v => v !== undefined).join('|'); });
+    assert.deepEqual(c("a.txt  'mon fichier.txt'  run.sh*"), ['a.txt', 'mon fichier.txt', 'run.sh']);
+    assert.deepEqual(c('src/a.ts:12:3 - error (b.ts:4), "c d.ts": https://x.fr/a é.md.'), ['src/a.ts|12|3', '-', 'error', 'b.ts|4', 'c d.ts', 'é.md']);
+    assert.deepEqual(c('src/a.ts:12:import x'), ['src/a.ts|12', 'x']); assert.deepEqual(c(' ... :: '), []);
+  });
+  await step('terminal : dossier courant du shell et fichiers existants', async () => {
+    await pool.exec('Cle', `mkdir -p "${B}/t/sous dossier" && cd ${B}/t && touch a.txt "sous dossier/l'é.txt" && touch ~/essai-lien`);
+    const { proc, exit } = await pool.spawn('Cle', [], [`cd ${shq(B + '/t')} && ${markShell('abc')} && exec "\${SHELL:-/bin/sh}" -l`]);
+    let o = ''; proc.stdout!.on('data', d => (o += d)); const until = async (x: string) => { for (let i = 0; !o.includes(x); i++) { assert(i < 50, o); await new Promise(r => setTimeout(r, 100)); } };
+    proc.stdin!.write('echo pret\n'); await until('pret');
+    const pid = (await shellPid(s, 'abc'))!; assert.match(pid, /^\d+$/); assert.equal(await shellPid(s, 'autre'), undefined);
+    const paths = async (l: string) => (await fileLinks(s, l, await shellCwd(s, pid))).map(x => x.path);
+    assert.deepEqual(await paths(`a.txt absent 'sous dossier' ${B}/t/a.txt ~/essai-lien ../t/a.txt`), [B + '/t/a.txt', B + '/t/a.txt', '/home/tester/essai-lien', B + '/t/a.txt']);
+    proc.stdin!.write('cd "sous dossier"; echo change\n'); await until('change');
+    assert.deepEqual(await paths(`a.txt "l'é.txt"`), [B + "/t/sous dossier/l'é.txt"]);
+    assert.deepEqual((await fileLinks(s, `a.txt ${B}/t/a.txt:7`)).map(x => [x.path, x.line]), [[B + '/t/a.txt', 7]]); // dossier inconnu
+    proc.stdin!.end('exit\n'); await exit; assert.equal(await shellCwd(s, pid), undefined);
   });
   await step('ProxyJump', async () => assert.equal(await (await pool.get('rebond')).realpath('.'), '/home/tester'));
   await step('mot de passe : erreur, reprise, mémoire', async () => {

@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
@@ -9,6 +9,7 @@ import { Askpass } from './askpass';
 import { decodeHost, defaultConfig, destination, encodeHost, readHosts, shq, type Host } from './config';
 import { Pool, sshArgs, type Settings } from './connection';
 import { setTranslator, t } from './i18n';
+import { fileLinks, markShell, shellCwd, shellPid, type FileLink } from './links';
 import { readTasks, taskCommand, type Run } from './tasks';
 import { findWorkspaces, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
 import { parsePort, PORTS_SCRIPT, portsReader, servedBy, type Listening } from './ports';
@@ -398,12 +399,36 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   const terminals = new Map<vscode.Terminal, string>();
+  /** Terminaux ouverts dans un dossier : leur marque, puis le numéro de leur shell une fois trouvé. */
+  const shells = new WeakMap<vscode.Terminal, { id: string; pid?: string }>();
+  /** Ctrl+clic sur un fichier cité dans un terminal distant. */
+  const links: vscode.TerminalLinkProvider<vscode.TerminalLink & { host: string; file: FileLink }> = {
+    async provideTerminalLinks({ terminal, line }) {
+      const host = terminals.get(terminal), shell = shells.get(terminal);
+      if (!host || !pool.connected(host)) return [];
+      try {
+        const s = await pool.get(host);
+        if (shell) shell.pid ??= await shellPid(s, shell.id);
+        const cwd = shell?.pid && await shellCwd(s, shell.pid);
+        return (await fileLinks(s, line, cwd)).map(file => ({ startIndex: file.start, length: file.length, tooltip: t('Open remote file'), host, file }));
+      } catch (e) { out.appendLine(String(e)); return []; }
+    },
+    async handleTerminalLink({ host, file }) {
+      try {
+        const open = currentHost() === host ? (await context())?.open : undefined;
+        const at = new vscode.Position((file.line || 1) - 1, (file.column || 1) - 1);
+        await vscode.commands.executeCommand('vscode.open', open?.(file.path) ?? toUri(host, file.path), file.line ? { selection: new vscode.Range(at, at) } : undefined);
+      } catch (e) { fail(e); }
+    },
+  };
   async function terminal(n?: Node, where?: 'split' | 'editor', quiet = false) {
     const c = await context(n);
     if (!c) return;
     const active = vscode.window.activeTerminal;
     const location = where === 'editor' ? vscode.TerminalLocation.Editor : where === 'split' && active ? { parentTerminal: active } : undefined;
-    const term = await sshTerminal(c.host, c.path && `cd ${shq(c.path)} && exec "\${SHELL:-/bin/sh}" -l`, { location });
+    const id = randomUUID();
+    const term = await sshTerminal(c.host, c.path && `cd ${shq(c.path)} && ${markShell(id)} && exec "\${SHELL:-/bin/sh}" -l`, { location });
+    if (c.path) shells.set(term, { id });
     term.show(quiet);
     return term;
   }
@@ -715,6 +740,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     cmd('menu', menu), cmd('connect', n => connect(n, 'reuse')), cmd('connectNew', n => connect(n, 'new')), cmd('openFolder', browse),
     vscode.window.onDidOpenTerminal(x => { replaceLocal(x).catch(fail); }),
     vscode.window.onDidCloseTerminal(x => { terminals.delete(x); ends.get(x)?.(); ends.delete(x); }),
+    vscode.window.registerTerminalLinkProvider(links),
     cmd('terminal', n => terminal(n)), cmd('localTerminal', () => localTerminal()),
     cmd('sameHost', () => { const name = currentHost(); return name ? connect({ k: 'host', host: { name } }, 'new') : connect(undefined, 'new'); }),
     cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward), cmd('runTask', pickTask),
