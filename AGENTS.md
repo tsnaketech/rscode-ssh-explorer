@@ -16,7 +16,8 @@ Use `pnpm`, never `npm`.
 - `src/extension.ts`: views, commands, status bar, terminals, ports
 - `src/connection.ts`: one `ssh -s sftp` per host, remote commands, passwords in memory
 - `src/sftp.ts`: SFTP v3 client
-- `src/ports.ts`: ports in use on the server; `src/portsView.ts`: the Ports tab (webview, server text through `textContent` only)
+- `src/tunnel.ts`: one `ssh -D` per host, which carries every forwarded port
+- `src/ports.ts`: ports in use on the server, settings by port; `src/portsView.ts`: the Ports tab (webview, server text through `textContent` only; its menu and inputs are drawn in the page, because RSCode hides a webview under any editor menu or input)
 - `src/provider.ts`: file system for `rssh://`
 - `src/links.ts`: file names in remote terminals (Ctrl+click), current folder of the shell
 - `src/git.ts`: Git on the server through one open shell per host; `src/scm.ts`: the Source Control view
@@ -37,4 +38,4 @@ Network modules must not import `vscode`, so that they can be tested without an 
 - Passwords never reach the disk or the log. On Windows, keep `KbdInteractiveAuthentication=no`: the prompt helper is a `.cmd` and must not receive text chosen by the server.
 - Never touch WSL, container or Remote - SSH windows of other editors (`planWindow`).
 - Never pass a remote `.code-workspace` to `vscode.openFolder`, and never add a second plain `rssh://` folder: RSCode crashes. Use `rootsFile` (drive-letter roots, RSCode on Windows) or `virtualPath`.
-- Connecting opens and offers nothing, except the ports already forwarded in this workspace and, in a trusted workspace and after asking once, its `folderOpen` tasks. Disconnecting never reconnects by itself. A lost connection asks: reconnect or return to local (`offer`).
+- Connecting opens and offers nothing, except the server's ports (not those of other editors' servers, nor those the user stopped) and, in a trusted workspace and after asking once, its `folderOpen` tasks. Disconnecting never reconnects by itself. A lost connection asks: reconnect or return to local (`offer`).

@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.6.0",
+  "version": "0.6.2",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {
@@ -397,6 +397,51 @@
           "default": "forward",
           "scope": "machine",
           "description": "%config.detectPorts%"
+        },
+        "sshRscode.portsAttributes": {
+          "type": "object",
+          "default": {},
+          "scope": "machine",
+          "markdownDescription": "%config.portsAttributes%",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "%config.portsAttributes.label%"
+              },
+              "onAutoForward": {
+                "type": "string",
+                "enum": [
+                  "notify",
+                  "openBrowser",
+                  "openBrowserOnce",
+                  "openPreview",
+                  "silent",
+                  "ignore"
+                ],
+                "enumDescriptions": [
+                  "%config.portsAttributes.notify%",
+                  "%config.portsAttributes.openBrowser%",
+                  "%config.portsAttributes.openBrowserOnce%",
+                  "%config.portsAttributes.openPreview%",
+                  "%config.portsAttributes.silent%",
+                  "%config.portsAttributes.ignore%"
+                ],
+                "default": "notify",
+                "description": "%config.portsAttributes.onAutoForward%"
+              },
+              "protocol": {
+                "type": "string",
+                "enum": [
+                  "http",
+                  "https"
+                ],
+                "description": "%config.portsAttributes.protocol%"
+              }
+            }
+          }
         }
       }
     },

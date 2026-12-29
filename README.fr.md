@@ -32,8 +32,22 @@ Si la connexion est perdue, ou quand une fenêtre distante est rouverte sans ell
 ## Terminal et ports
 
 Tant que vous êtes connecté, le bouton `+`, le menu Terminal et le raccourci ouvrent un terminal du serveur. Pour un terminal de votre poste : `SSH: Ouvrir un terminal local`.
-L'onglet **Ports**, à côté du terminal, liste les ports utilisés sur le serveur (Linux) et ceux redirigés vers votre poste. Ceux ouverts après la connexion sont redirigés automatiquement ; réglez `sshRscode.detectPorts` sur `list` ou `off` pour l'éviter. Les ports redirigés sont retenus pour chaque workspace et reviennent à sa réouverture, tant que vous ne les arrêtez pas. Seuls les programmes de votre compte affichent leur nom, sauf si vous vous connectez en root.
+L'onglet **Ports**, à côté du terminal, liste les ports redirigés vers votre poste. Sur un serveur Linux, les ports utilisés sont redirigés automatiquement et ne le sont plus environ 10 secondes après la fin de leur programme. Un message propose d'ouvrir ceux apparus après la connexion. Sous 1024, seuls les ports 80 et 443 sont redirigés. Les ports des serveurs d'autres éditeurs, comme celui de VS Code, ne le sont jamais. Pour ne rien rediriger automatiquement, réglez `sshRscode.detectPorts` sur `list` ou `off`. Les ports que vous ajoutez et ceux que vous arrêtez sont retenus pour chaque workspace. Seuls les programmes de votre compte affichent leur nom, sauf si vous vous connectez en root.
 `sshRscode.forwardOnConnect` redirige des ports dès la connexion.
+
+Survolez un port redirigé, ou faites un clic droit dessus, pour l'ouvrir dans le navigateur ou dans l'éditeur, copier son adresse ou l'arrêter. `…` règle son nom, son port local et HTTP ou HTTPS. `sshRscode.portsAttributes` le fait d'avance, par port, plage ou commande, et dit que faire quand un port est redirigé automatiquement :
+
+```json
+"sshRscode.portsAttributes": {
+  "3000": { "label": "App", "onAutoForward": "openPreview" },
+  "40000-55000": { "onAutoForward": "ignore" },
+  ".*": { "onAutoForward": "silent" }
+}
+```
+
+Tous les ports redirigés d'un hôte partagent une seule connexion (`ssh -D`). Tant qu'elle est ouverte, les programmes de votre poste peuvent joindre le réseau du serveur par un port au hasard de `127.0.0.1`, comme avec Remote - SSH.
+
+Dans un terminal distant, Ctrl+clic sur une adresse comme `http://localhost:3000` redirige d'abord le port.
 
 ## Tâches du workspace
 
