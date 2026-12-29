@@ -43,4 +43,13 @@ export async function shellPid(s: Sftp, id: string): Promise<string | undefined>
   }
 }
 
-export const shellCwd = (s: Sftp, pid: string) => s.realpath(`/proc/${pid}/cwd`).catch(() => undefined);
+/**
+ * Dossier du programme au premier plan du terminal, par exemple un `bash` lancé par une tâche. Si c'est le shell marqué
+ * lui-même ou s'il est illisible (`sudo -i`) : `dir`, le dossier de la tâche, sinon celui du shell.
+ */
+export async function shellCwd(s: Sftp, pid: string, dir?: string): Promise<string | undefined> {
+  const cwd = (p: string) => s.realpath(`/proc/${p}/cwd`).catch(() => undefined);
+  // Après le nom, entre parenthèses : état, parent, groupe, session, terminal, groupe au premier plan.
+  const front = await s.readFile(`/proc/${pid}/stat`).then(b => b.toString().replace(/^.*\) /s, '').split(' ')[5], () => undefined);
+  return (front && +front > 0 && front !== pid ? await cwd(front) : undefined) ?? dir ?? cwd(pid);
+}

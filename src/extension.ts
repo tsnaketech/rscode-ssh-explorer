@@ -399,8 +399,8 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   const terminals = new Map<vscode.Terminal, string>();
-  /** Terminaux ouverts dans un dossier : leur marque, puis le numéro de leur shell une fois trouvé. */
-  const shells = new WeakMap<vscode.Terminal, { id: string; pid?: string }>();
+  /** Terminaux ouverts dans un dossier ou par une tâche (`dir`) : leur marque, puis le numéro de leur shell une fois trouvé. */
+  const shells = new WeakMap<vscode.Terminal, { id: string; pid?: string; dir?: string }>();
   /** Ctrl+clic sur un fichier cité dans un terminal distant. */
   const links: vscode.TerminalLinkProvider<vscode.TerminalLink & { host: string; file: FileLink }> = {
     async provideTerminalLinks({ terminal, line }) {
@@ -409,7 +409,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       try {
         const s = await pool.get(host);
         if (shell) shell.pid ??= await shellPid(s, shell.id);
-        const cwd = shell?.pid && await shellCwd(s, shell.pid);
+        const cwd = shell?.pid ? await shellCwd(s, shell.pid, shell.dir) : shell?.dir;
         return (await fileLinks(s, line, cwd)).map(file => ({ startIndex: file.start, length: file.length, tooltip: t('Open remote file'), host, file }));
       } catch (e) { out.appendLine(String(e)); return []; }
     },
@@ -450,7 +450,9 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
   async function runTask(host: string, runs: Run[]) {
     for (const r of runs) {
-      const term = await sshTerminal(host, taskCommand(r, t('Task ended (code {0}). Press Enter to close.', '%s')), { name: r.label, ...(r.icon && { iconPath: new vscode.ThemeIcon(r.icon) }), ...(r.color && { color: new vscode.ThemeColor(r.color) }) });
+      const id = randomUUID();
+      const term = await sshTerminal(host, `${markShell(id)} && ` + taskCommand(r, t('Task ended (code {0}). Press Enter to close.', '%s')), { name: r.label, ...(r.icon && { iconPath: new vscode.ThemeIcon(r.icon) }), ...(r.color && { color: new vscode.ThemeColor(r.color) }) });
+      shells.set(term, { id, dir: r.cwd });
       if (r.show) term.show(!r.focus);
     }
   }

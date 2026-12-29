@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import { shq } from './config';
 import { parseJsonc, TASKS, type Folder } from './workspace';
 
-export interface Run { label: string; script: string; icon?: string; color?: string; show: boolean; focus: boolean }
+export interface Run { label: string; script: string; /** Dossier de la tâche. */ cwd: string; icon?: string; color?: string; show: boolean; focus: boolean }
 export interface Task extends Run { auto: boolean }
 
 const str = (x: unknown) => (typeof x === 'string' ? x : undefined);
@@ -20,15 +20,16 @@ export function readTasks(text: string, folders: Folder[]): { task: Task; runs: 
   const vars = (s: string) => s.replace(/\$\{workspaceFolder(?::([^}]+))?\}/g, (all, name) => (name ? folders.find(f => f.name === name)?.path ?? all : home));
   const label = (x: any) => str(x.label) ?? str(x.taskName) ?? str(x.command) ?? '';
 
+  const dir = (x: any) => posix.resolve(home, vars(str(x.options.cwd) ?? home));
   const own = (x: any): string | undefined => {
     const word = (a: any, quote: boolean) => { const v = vars(String(a?.value ?? a)); return quote || typeof a === 'object' || /\s/.test(v) ? shq(v) : v; };
     const command = str(x.command) ?? str(x.command?.value);
     if (!command || (x.type !== undefined && x.type !== 'shell' && x.type !== 'process')) return;
     const line = [x.type === 'shell' ? vars(command) : shq(vars(command)), ...(Array.isArray(x.args) ? x.args : []).map((a: any) => word(a, x.type !== 'shell'))].join(' ');
     const env = Object.entries(x.options.env ?? {}).filter(([k]) => /^[A-Za-z_]\w*$/.test(k)).map(([k, v]) => `export ${k}=${shq(vars(String(v)))}\n`).join('');
-    return `(cd ${shq(posix.resolve(home, vars(str(x.options.cwd) ?? home)))} || exit\n${env}${line}\n)`;
+    return `(cd ${shq(dir(x))} || exit\n${env}${line}\n)`;
   };
-  const run = (x: any, script: string): Run => ({ label: label(x), script, icon: str(x.icon?.id), color: str(x.icon?.color), show: !['never', 'silent'].includes(x.presentation?.reveal), focus: x.presentation?.focus === true });
+  const run = (x: any, script: string): Run => ({ label: label(x), script, cwd: dir(x), icon: str(x.icon?.id), color: str(x.icon?.color), show: !['never', 'silent'].includes(x.presentation?.reveal), focus: x.presentation?.focus === true });
   const expand = (x: any, above: any[] = []): Run[] => {
     const deps = [x.dependsOn ?? []].flat().flatMap((d: any) => { const y = list.find(y => label(y) === (str(d) ?? d?.task)); return y && y !== x && !above.includes(y) ? expand(y, [...above, x]) : []; });
     const mine = own(x);

@@ -130,6 +130,20 @@ async function main() {
     assert.deepEqual((await fileLinks(s, `a.txt ${B}/t/a.txt:7`)).map(x => [x.path, x.line]), [[B + '/t/a.txt', 7]]); // dossier inconnu
     proc.stdin!.end('exit\n'); await exit; assert.equal(await shellCwd(s, pid), undefined);
   });
+  await step('terminal de tâche : dossier du shell interactif, sinon celui de la tâche', async () => {
+    await pool.exec('Cle', `mkdir -p ${B}/t2/sous && cd ${B}/t2 && touch a.txt sous/b.txt`);
+    const run = async (id: string, command: string, f: (paths: (l: string) => Promise<string[]>, type: (x: string) => void, until: (x: string) => Promise<void>) => Promise<void>) => {
+      const [r] = readTasks(JSON.stringify({ tasks: { tasks: [{ label: 'x', type: 'shell', command, options: { cwd: B + '/t2' } }] } }), [{ name: 'A', path: '/tmp' }])[0].runs;
+      const { proc } = await pool.spawn('Cle', ['-tt'], [`${markShell(id)} && ${taskCommand(r, 'fin %s')}`]);
+      let o = ''; proc.stdout!.on('data', d => (o += d)); const until = async (x: string) => { for (let i = 0; !o.includes(x); i++) { assert(i < 50, o); await new Promise(r => setTimeout(r, 100)); } };
+      try { await f(async l => (await fileLinks(s, l, await shellCwd(s, (await shellPid(s, id))!, r.cwd))).map(x => x.path), x => proc.stdin!.write(x), until); } finally { proc.kill(); }
+    };
+    await run('t1', 'exec bash', async (paths, type, until) => {
+      type('echo pr""et\n'); await until('pret'); assert.deepEqual(await paths('a.txt b.txt'), [B + '/t2/a.txt']);
+      type('cd sous; echo chan""ge\n'); await until('change'); assert.deepEqual(await paths('a.txt b.txt'), [B + '/t2/sous/b.txt']);
+    });
+    await run('t2', 'echo a.txt', async (paths, _, until) => { await until('fin 0'); assert.deepEqual(await paths('a.txt'), [B + '/t2/a.txt']); });
+  });
   await step('ProxyJump', async () => assert.equal(await (await pool.get('rebond')).realpath('.'), '/home/tester'));
   await step('mot de passe : erreur, reprise, mémoire', async () => {
     pw = ['faux', "pa ss'w0rd"]; await pool.get('mdp'); assert.equal(pw.length, 0);
