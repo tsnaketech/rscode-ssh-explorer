@@ -78,3 +78,29 @@ export function parsePort(s: string): { local: number; target: string; fixed: bo
 
 /** Le port détecté auquel mène une redirection vers `target`. */
 export const servedBy = (target: string, l: Listening[]) => l.find(x => target === `${x.host}:${x.port}` || (x.host === 'localhost' && target === `127.0.0.1:${x.port}`));
+
+/** Programme du serveur qu'un autre éditeur (VS Code, Cursor…) installe pour lui-même, ou d'une de ses extensions. */
+export const editorServer = (process: string) => /\/\.(?:vscode|vscodium|cursor|windsurf|antigravity|kiro|trae|positron)[\w-]*-server[\w-]*\//.test(process);
+
+/** Réglages d'un port. `onAutoForward` : que faire quand il est redirigé seul ; `ignore` ne le redirige pas. */
+export interface PortAttributes { label?: string; onAutoForward?: 'notify' | 'openBrowser' | 'openBrowserOnce' | 'openPreview' | 'silent' | 'ignore'; protocol?: 'http' | 'https' }
+
+/** Du moins précis au plus précis : expression sur la commande du programme, plage, puis port ou hôte:port. */
+export function portAttributes(all: Record<string, PortAttributes>, { port, host, process }: Listening): PortAttributes {
+  const found: PortAttributes[][] = [[{ protocol: port === 443 || port === 8443 ? 'https' : 'http' }], [], [], []], command = process.replace(/ \(\d+\)$/, '');
+  for (const [key, a] of Object.entries(all)) {
+    const range = /^(\d+)-(\d+)$/.exec(key);
+    if (range) { if (port >= +range[1] && port <= +range[2]) found[2].push(a); }
+    else if (/^(?:[\w.-]+:)?\d+$/.test(key)) { if (key === String(port) || key === `${host}:${port}`) found[3].push(a); }
+    else try { if (new RegExp(key).test(command)) found[1].push(a); } catch { /* expression invalide */ }
+  }
+  return Object.assign({}, ...found.flat());
+}
+
+/** Adresses de la machine elle-même citées dans un terminal distant : c'est du serveur qu'elles parlent. */
+export function localUrls(line: string): { start: number; length: number; scheme: 'http' | 'https'; port: number; rest: string }[] {
+  return [...line.matchAll(/\b(https?):\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::(\d{1,5}))?(?![\w:-]|\.\w)([/?#][^\s"'<>`]*)?/gi)].flatMap(m => {
+    const scheme = m[1].toLowerCase() as 'http' | 'https', port = +(m[2] ?? (scheme === 'https' ? 443 : 80)), rest = (m[3] ?? '').replace(/[.,;:!)\]}]+$/, '');
+    return port > 0 && port < 65536 ? [{ start: m.index, length: m[0].length - (m[3] ?? '').length + rest.length, scheme, port, rest }] : [];
+  });
+}

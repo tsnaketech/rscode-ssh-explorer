@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
@@ -6,7 +7,8 @@ import { Askpass } from '../src/askpass';
 import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
 import { findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, TASKS, virtualList, virtualPath } from '../src/workspace';
 import { Pool } from '../src/connection';
-import { parsePort, parsePorts, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
+import { editorServer, localUrls, parsePort, parsePorts, portAttributes, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
+import { freePort, Tunnels } from '../src/tunnel';
 import { readTasks, taskCommand } from '../src/tasks';
 import { Flag, isDir, isLink } from '../src/sftp';
 import { changedSince, commitScript, findRepos, git, merging, needsTerminal, parseStatus, Shell, showScript, stageScript, statusScript, unstageScript, withMarkers, type Change } from '../src/git';
@@ -242,11 +244,42 @@ async function main() {
     const settle = async (n: number) => { for (let i = 0; await loops() !== n; i++) { assert(i < 30, 'script encore là ou absent : ' + n); await new Promise(r => setTimeout(r, 300)); } };
     await settle(1); proc.kill(); await exit; await settle(0);
   });
-  await step('redirection de port', async () => {
-    const { proc, exit } = await pool.spawn('Cle', ['-s', '-o', 'ExitOnForwardFailure=yes', '-L', '127.0.0.1:18222:localhost:2222'], ['sftp']);
-    await new Promise(r => setTimeout(r, 1000));
-    const b = await new Promise<string>((ok, ko) => { const c = net.connect(18222, '127.0.0.1'); c.on('data', d => { ok(String(d)); c.destroy(); }); c.on('error', ko); });
-    assert.match(b, /^SSH-2/); proc.stdin!.destroy(); // comme si l'éditeur avait planté
+  await step('ports : réglages et adresses locales', () => {
+    const at = (port: number, process = '', host = 'localhost') => portAttributes({ '3000': { label: 'App' }, '3000-3010': { label: 'plage', onAutoForward: 'silent' }, 'vite$': { onAutoForward: 'openPreview', label: 'vite' }, 'db:5432': { label: 'Base' }, '(': { label: 'invalide' } }, { port, host, process });
+    assert.deepEqual(at(3000), { protocol: 'http', label: 'App', onAutoForward: 'silent' }); assert.deepEqual(at(3001).label, 'plage'); assert.deepEqual(at(3011), { protocol: 'http' });
+    assert.deepEqual(at(5173, 'node /x/vite (42)'), { protocol: 'http', onAutoForward: 'openPreview', label: 'vite' }); assert.equal(at(3000, 'vite (1)').label, 'App');
+    assert.equal(at(5432, '', 'db').label, 'Base'); assert.equal(at(5432).label, undefined); assert.equal(at(8443).protocol, 'https');
+    for (const p of ['/root/.vscode-server/code-5333 --x (1)', 'node /home/a/.vscode-server-insiders/bin/x', '/root/.vscode-server/extensions/codeium.codeium-1.49.2/dist/y', '/u/.cursor-server/z']) assert(editorServer(p), p);
+    for (const p of ['', 'node /home/a/projet/server.js', '/usr/bin/docker-proxy -host-port 8888', 'node /home/a/.vscode/x', '/srv/vscode-server/x']) assert(!editorServer(p), p);
+    const u = (s: string) => localUrls(s).map(x => [s.slice(x.start, x.start + x.length), x.scheme, x.port, x.rest]);
+    assert.deepEqual(u('  Local: http://localhost:5173/ (ou https://127.0.0.1:8443/a?t=b&c=1#d).'), [['http://localhost:5173/', 'http', 5173, '/'], ['https://127.0.0.1:8443/a?t=b&c=1#d', 'https', 8443, '/a?t=b&c=1#d']]);
+    assert.deepEqual(u('http://0.0.0.0:8000. http://[::]:80/ http://localhost'), [['http://0.0.0.0:8000', 'http', 8000, ''], ['http://[::]:80/', 'http', 80, '/'], ['http://localhost', 'http', 80, '']]);
+    assert.deepEqual(u('http://localhost.example.com:80/ http://localhost:99999/ http://exemple.fr:3000 localhost:3000'), []);
+  });
+  await step('redirection de ports : une seule connexion', async () => {
+    let lost = 0; const tunnels = new Tunnels(pool, () => { lost++; });
+    const [a, b] = await Promise.all([tunnels.listen('Cle', 18222, 'localhost:2222'), tunnels.listen('Cle', 18223, '127.0.0.1:18444')]);
+    const count = async () => +(await pool.exec('Cle', "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | grep -c '[-]D 127.0.0.1'")).out; assert.equal(await count(), 1);
+    const hello = await new Promise<string>((ok, ko) => { const c = net.connect(18222, '127.0.0.1'); c.on('data', d => { ok(String(d)); c.destroy(); }); c.on('error', ko); }); assert.match(hello, /^SSH-2/);
+    // Gros volume, dans les deux sens, avec une fin d'envoi avant la réponse.
+    const echo = net.createServer({ allowHalfOpen: true }, c => { const l: Buffer[] = []; c.on('data', d => l.push(d)); c.on('end', () => c.end(Buffer.concat(l))); }).listen(18444, '127.0.0.1');
+    const big = crypto.randomBytes(5_000_000), send = () => new Promise<Buffer>((ok, ko) => { const l: Buffer[] = [], c = net.connect({ port: 18223, host: '127.0.0.1', allowHalfOpen: true }); c.on('data', d => l.push(d)); c.on('end', () => ok(Buffer.concat(l))); c.on('error', ko); c.end(big); });
+    for (const r of await Promise.all([send(), send(), send()])) assert(r.equals(big));
+    echo.close();
+    // Personne au bout : la connexion se ferme, la redirection reste.
+    await new Promise<void>(ok => { const c = net.connect(18223, '127.0.0.1'); c.on('error', () => {}); c.on('close', () => ok()); c.resume(); });
+    await assert.rejects(tunnels.listen('Cle', 18222, 'localhost:2222'), /EADDRINUSE/);
+    a.close(); assert.equal(await freePort(18222), 18222); assert.equal(await freePort(18223), undefined);
+    b.close(); tunnels.close('Cle'); for (let i = 0; await count() !== 0; i++) { assert(i < 30, 'la redirection survit'); await new Promise(r => setTimeout(r, 200)); } assert.equal(lost, 0);
+    await assert.rejects(tunnels.listen('mort', 18225, 'localhost:1'));
+    // Coupure subie : prévenu une fois, et la demande suivante rouvre une connexion.
+    const c = await tunnels.listen('Cle', 18224, 'localhost:2222'); execFileSync('sh', ['-c', "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '[-]D 127.0.0.1' && kill ${p#/proc/}; done; true"]);
+    for (let i = 0; !lost; i++) { assert(i < 30, 'coupure non signalée'); await new Promise(r => setTimeout(r, 200)); } c.close(); assert.equal(lost, 1);
+    (await tunnels.listen('Cle', 18224, 'localhost:2222')).close(); tunnels.close('Cle');
+  });
+  await step("redirection de ports : s'arrête avec l'éditeur", async () => {
+    const { proc, exit } = await pool.spawn('Cle', ['-s', '-o', 'ExitOnForwardFailure=yes', '-D', '127.0.0.1:18226'], ['sftp']);
+    await new Promise(r => setTimeout(r, 1000)); proc.stdin!.destroy(); // comme si l'éditeur avait planté
     await Promise.race([exit, new Promise((_, ko) => setTimeout(() => ko(new Error('la redirection survit')), 5000))]);
   });
   await step("jeton d'accès exigé", async () => {

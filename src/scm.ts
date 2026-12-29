@@ -27,7 +27,7 @@ export class Scm implements vscode.Disposable {
   private roots: { host: string; path: string; uri: vscode.Uri }[] = [];
   private badges = new Map<string, string>();
   private originals = new vscode.EventEmitter<vscode.Uri>();
-  private decorated = new vscode.EventEmitter<undefined>();
+  private decorated = new vscode.EventEmitter<vscode.Uri[] | undefined>();
   private own: vscode.Disposable[];
   private soon?: NodeJS.Timeout;
   private lastError = '';
@@ -49,7 +49,7 @@ export class Scm implements vscode.Disposable {
     ];
   }
 
-  /** RSCode demande la lettre de rssh://hôte/x sous l'adresse file://hôte/x (file_decorations.rs). */
+  /** RSCode demande la lettre de rssh://hôte/x sous l'adresse file://hôte/x dans ce panneau, et file:///x dans l'Explorateur (file_decorations.rs). */
   private letter(u: vscode.Uri) { return u.scheme === SCHEME || (this.rscode && u.scheme === 'file') ? this.badges.get(place(u)) : undefined; }
 
   private shell(host: string) {
@@ -143,9 +143,17 @@ export class Scm implements vscode.Disposable {
 
   private decorate() {
     this.badges.clear();
+    const uris: vscode.Uri[] = [];
     // Le dossier de travail passe après l'index : c'est l'état le plus récent.
-    for (const r of this.repos) for (const g of ['index', 'work', 'merge'] as const) for (const i of r.groups[g].resourceStates as Item[]) this.badges.set(place(i.resourceUri), i.change.letter);
+    for (const r of this.repos) for (const g of ['index', 'work', 'merge'] as const) for (const i of r.groups[g].resourceStates as Item[]) {
+      this.badges.set(place(i.resourceUri), i.change.letter);
+      if (this.rscode) this.badges.set(i.resourceUri.path, i.change.letter);
+      uris.push(this.rscode ? vscode.Uri.from({ scheme: 'file', path: i.resourceUri.path }) : i.resourceUri);
+    }
     this.decorated.fire(undefined);
+    // Citer les fichiers : un dossier replié ne montre sinon rien de ce qu'il contient.
+    // shortcut: au-delà de 250, l'éditeur n'en garde qu'une partie ; à découper si des dossiers repliés restent sans point.
+    if (uris.length) this.decorated.fire(uris);
   }
 
   // --- Lecture de l'état --------------------------------------------------

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.2
+
+- New: all forwarded ports of a host share one SSH connection, instead of one each.
+- New: a message offers to open the port when a program starts listening on the server.
+- New in the **Ports** tab: preview in the editor, name of a port, local port, HTTP or HTTPS. Ports 443 and 8443 open with HTTPS.
+- New: right-click menu in the **Ports** tab.
+- New: `sshRscode.portsAttributes` sets the name, protocol and behavior of a port, a range or a command.
+- New: in a remote terminal, Ctrl+click a `http://localhost:3000` address to forward the port and open it.
+- Changed: ports already in use on the server when you connect are forwarded too. Those you stop stay stopped.
+- Changed: the ports of other editors' servers, such as VS Code's, are no longer forwarded automatically.
+- Changed: the **Ports** tab lists forwarded ports only. To forward another one, use **Add Port**.
+- Fixed: a port forwarded automatically stayed forwarded after its program ended. After 20 of them, new ones were no longer forwarded.
+
+## 0.6.1
+
+- Fixed: in RSCode, the Explorer did not show the Git colors and letters of remote files.
+- Fixed: a collapsed folder did not show that it contains changed files.
+
 ## 0.6.0
 
 - New: **Source Control** for the Git repositories of remote folders: changes, diffs, staging, commit, push and pull. `git` runs on the server, in a trusted workspace only.

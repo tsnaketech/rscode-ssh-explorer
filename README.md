@@ -28,10 +28,22 @@ If the connection drops, or when a remote window is reopened without it, a dialo
 ## Terminals and ports
 
 While connected, the `+` button, the Terminal menu and the shortcut open a terminal on the server. For one on your machine: `SSH: Open Local Terminal`.
-The **Ports** tab, next to the terminal, lists the ports in use on the server (Linux) and those forwarded to your machine. Ports opened after connecting are forwarded automatically; set `sshRscode.detectPorts` to `list` or `off` to change that. Forwarded ports are remembered for each workspace and come back when it is opened again, until you stop them. Only programs of your own account show their name, unless you connect as root.
+The **Ports** tab, next to the terminal, lists the ports forwarded to your machine. On a Linux server, ports in use are forwarded automatically and stop being forwarded about 10 seconds after their program ends. A message offers to open those opened after connecting. Below 1024, only ports 80 and 443 are forwarded. The ports of other editors' servers, such as VS Code's, never are. To forward nothing automatically, set `sshRscode.detectPorts` to `list` or `off`. The ports you add and those you stop are remembered for each workspace. Only programs of your own account show their name, unless you connect as root.
 `sshRscode.forwardOnConnect` forwards ports as soon as you connect.
 
-In a remote terminal, Ctrl+click (Cmd+click on macOS) a file name, for example in the output of `ls`, to open the file. `file:12:3` opens at that line and column.
+Point at a forwarded port, or right-click it, to open it in the browser or in the editor, copy its address, or stop it. `…` sets its name, its local port and HTTP or HTTPS. `sshRscode.portsAttributes` does this ahead of time, by port, range or command, and says what happens when a port is forwarded automatically:
+
+```json
+"sshRscode.portsAttributes": {
+  "3000": { "label": "App", "onAutoForward": "openPreview" },
+  "40000-55000": { "onAutoForward": "ignore" },
+  ".*": { "onAutoForward": "silent" }
+}
+```
+
+All the forwarded ports of a host share one connection (`ssh -D`). While it is open, programs on your machine can reach the server's network through a random port of `127.0.0.1`, as with Remote - SSH.
+
+In a remote terminal, Ctrl+click (Cmd+click on macOS) a file name, for example in the output of `ls`, to open the file. `file:12:3` opens at that line and column. On an address such as `http://localhost:3000`, the port is forwarded first.
 
 ## Workspace tasks
 
