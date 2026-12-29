@@ -9,7 +9,7 @@ Use `pnpm`, never `npm`.
 - `pnpm install`
 - `pnpm run build`: type check, then bundle to `dist/extension.js`
 - `pnpm run package`: build, then `rscode-ssh-explorer.vsix`
-- `pnpm test`: needs Linux, Bun and the server started by `sudo sh test/server.sh start`. That script creates an account with a public password: run it only in a throwaway container or machine.
+- `pnpm test`: needs Linux, Bun, Git and the server started by `sudo sh test/server.sh start`. That script creates an account with a public password: run it only in a throwaway container or machine.
 
 ## Code
 
@@ -19,6 +19,7 @@ Use `pnpm`, never `npm`.
 - `src/ports.ts`: ports in use on the server; `src/portsView.ts`: the Ports tab (webview, server text through `textContent` only)
 - `src/provider.ts`: file system for `rssh://`
 - `src/links.ts`: file names in remote terminals (Ctrl+click), current folder of the shell
+- `src/git.ts`: Git on the server through one open shell per host; `src/scm.ts`: the Source Control view
 - `src/tasks.ts`: tasks of a `.code-workspace` file, turned into remote commands
 - `src/workspace.ts`: `.code-workspace` files and windows RSCode cannot read
 - `src/askpass.ts`: password and fingerprint prompts
@@ -32,6 +33,7 @@ Network modules must not import `vscode`, so that they can be tested without an 
 - Public extension APIs only, no `enabledApiProposals`. No runtime dependency.
 - English text is the key in `t('…')`; its French translation goes in `l10n/bundle.l10n.fr.json`. Manifest texts go in both `package.nls.json` and `package.nls.fr.json`.
 - Host names go through `destination()`, text sent to the remote shell through `shq()`.
+- Git runs only in a trusted workspace, never waits for input, and always gets explicit paths for `add` and `reset` (a bare `reset` drops a merge in progress).
 - Passwords never reach the disk or the log. On Windows, keep `KbdInteractiveAuthentication=no`: the prompt helper is a `.cmd` and must not receive text chosen by the server.
 - Never touch WSL, container or Remote - SSH windows of other editors (`planWindow`).
 - Never pass a remote `.code-workspace` to `vscode.openFolder`, and never add a second plain `rssh://` folder: RSCode crashes. Use `rootsFile` (drive-letter roots, RSCode on Windows) or `virtualPath`.

@@ -73,6 +73,9 @@ export class Provider implements vscode.FileSystemProvider {
     }
   }
 
+  /** Fichiers modifiés sur le serveur par une commande : l'éditeur relit les siens et son explorateur. */
+  changed(events: vscode.FileChangeEvent[]) { this.em.fire(events); }
+
   watch() { return new vscode.Disposable(() => {}); }
 
   stat(uri: vscode.Uri) {

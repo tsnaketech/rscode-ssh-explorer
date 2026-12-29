@@ -39,6 +39,12 @@ L'onglet **Ports**, à côté du terminal, liste les ports utilisés sur le serv
 
 Les tâches d'un fichier `.code-workspace` s'exécutent sur le serveur, dans des terminaux qui gardent leur nom, leur icône et leur couleur. Celles marquées `"runOn": "folderOpen"` démarrent une fois la connexion établie, si le workspace est approuvé. Votre accord est demandé une fois par workspace, puis de nouveau si ces tâches changent. Dans vos réglages utilisateur, `task.allowAutomaticTasks` à `on` ou `off` répond pour tous les workspaces ; l'éditeur l'ignore dans un fichier de workspace. Pour les autres : `SSH: Exécuter une tâche du workspace…`.
 
+## Source Control
+
+Les dépôts Git des dossiers ouverts, et ceux placés juste en dessous, apparaissent dans la vue Source Control. Cliquez sur un fichier pour le comparer, ajoutez-le à l'index avec `+`, puis validez, récupérez ou envoyez avec les boutons au-dessus du message. Si l'index est vide, l'extension propose de tout valider. Elle vous avertit aussi avant un commit si un fichier n'est pas enregistré, et avant d'ajouter à l'index un fichier qui contient encore des marques de conflit.
+
+`git` tourne sur le serveur, avec sa configuration et ses identifiants, et seulement dans un workspace approuvé : un dépôt peut lancer ses propres programmes. La vue est relue à l'enregistrement, au retour dans la fenêtre et toutes les 8 secondes environ. Elle utilise une connexion SSH de plus. Il faut Git 2.11 ou plus récent et un shell POSIX sur le serveur.
+
 ## Fenêtres ouvertes par l'éditeur
 
 Les fenêtres WSL, conteneur et Remote - SSH ne sont pas modifiées. Dans RSCode, qui ne sait pas lire les workspaces créés par VS Code Remote - SSH, leurs dossiers sont rouverts par l'extension.
@@ -55,7 +61,8 @@ Rien n'est installé sur le serveur : pas d'équivalent de `.vscode-server`. Sur
 
 - Dans RSCode sous Windows, les dossiers d'un `.code-workspace` se réordonnent à la souris. L'ordre est gardé sur votre poste, sans modifier le fichier d'origine. Ailleurs, ils apparaissent comme un seul dossier qui les réunit. Avec plusieurs dossiers, les réglages du fichier y sont aussi appliqués, et relus chaque fois que vous ouvrez le workspace depuis le fichier d'origine ou l'explorateur distant.
 - Tâches : seulement celles de type `shell` et `process` du fichier `.code-workspace`, pas celles de `tasks.json`. `${workspaceFolder}` est la seule variable remplacée, et les « problem matchers » sont ignorés.
-- Les extensions (Python, Rust, etc.), Git et le débogueur ne tournent pas sur le serveur. Utilisez le terminal distant pour ces tâches.
+- Les extensions (Python, Rust, etc.) et le débogueur ne tournent pas sur le serveur. Utilisez le terminal distant pour ces tâches.
+- Source Control : ni branches, ni historique, ni stash, ni annulation des modifications. Si Git demande un mot de passe ou une phrase de clé, l'action échoue : lancez-la dans le terminal distant. Les commits des autres n'apparaissent qu'après un pull. Dans RSCode, les lignes modifiées ne sont pas marquées dans la marge, ce qu'il réserve aux fichiers locaux.
 - La recherche intégrée ne parcourt pas les dossiers distants : utilisez `SSH: Rechercher dans les fichiers distants…`.
 - Un fichier est réécrit en place, ce qui conserve ses droits et ses liens. Si la connexion tombe pendant l'enregistrement, réenregistrez-le.
 - Avec un mot de passe, il est redemandé une fois à l'ouverture du dossier. Les terminaux le réutilisent. Une clé SSH l'évite.

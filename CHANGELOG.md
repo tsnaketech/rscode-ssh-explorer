@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- New: **Source Control** for the Git repositories of remote folders: changes, diffs, staging, commit, push and pull. `git` runs on the server, in a trusted workspace only.
+
 ## 0.5.6
 
 - Fixed: Ctrl+click on a relative file name did nothing in a terminal opened by a workspace task.

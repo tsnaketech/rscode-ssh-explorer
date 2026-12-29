@@ -9,6 +9,7 @@ import { Pool } from '../src/connection';
 import { parsePort, parsePorts, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
 import { readTasks, taskCommand } from '../src/tasks';
 import { Flag, isDir, isLink } from '../src/sftp';
+import { changedSince, commitScript, findRepos, git, merging, needsTerminal, parseStatus, Shell, showScript, stageScript, statusScript, unstageScript, withMarkers, type Change } from '../src/git';
 import { candidates, fileLinks, markShell, shellCwd, shellPid } from '../src/links';
 
 const step = async (n: string, f: () => unknown) => { try { await f(); console.log('ok   ' + n); } catch (e) { console.log('FAIL ' + n, e); process.exitCode = 1; } };
@@ -143,6 +144,67 @@ async function main() {
       type('cd sous; echo chan""ge\n'); await until('change'); assert.deepEqual(await paths('a.txt b.txt'), [B + '/t2/sous/b.txt']);
     });
     await run('t2', 'echo a.txt', async (paths, _, until) => { await until('fin 0'); assert.deepEqual(await paths('a.txt'), [B + '/t2/a.txt']); });
+  });
+  await step('git : lecture de l’état', () => {
+    const z = (...l: string[]) => l.join('\0') + '\0';
+    assert.deepEqual(parseStatus(z('# branch.oid abc', '# branch.head main', '# branch.upstream origin/main', '# branch.ab +2 -1', '1 MM N... 100644 100644 100644 a a b.ts', '2 R. N... 100644 100644 100644 a a R100 neuf x', 'vieux y', 'u UU N... 1 1 1 1 a a a c d', '1 .M SC.. 160000 160000 160000 a a sub', '? é"1') + '? coup'), {
+      branch: 'main', upstream: 'origin/main', ahead: 2, behind: 1, changes: [
+        { group: 'index', letter: 'M', path: 'b.ts' }, { group: 'work', letter: 'M', path: 'b.ts' }, { group: 'index', letter: 'R', path: 'neuf x', orig: 'vieux y' },
+        { group: 'merge', letter: '!', path: 'c d' }, { group: 'work', letter: 'M', path: 'sub', sub: true }, { group: 'work', letter: 'U', path: 'é"1' }] });
+    assert.equal(parseStatus(z('# branch.head (detached)')).branch, undefined);
+  });
+  await step('git : dépôts, index, commit, push, pull et conflit sur le serveur', async () => {
+    const G = B + '/g', R = G + '/mon dépôt', R2 = G + '/deux', sh = new Shell(pool, 'Cle');
+    const ok = async (x: string) => { const r = await sh.run(x); assert.equal(r.code, 0, r.err); return r.out.toString(); };
+    const state = async (r = R) => { const o = await ok(statusScript(r)); assert(o.startsWith('# ')); return parseStatus(o); };
+    const short = async (r = R) => (await state(r)).changes.map(c => `${c.group}:${c.letter}:${c.path}`);
+    const pick = async (g: Change['group'], r = R) => (await state(r)).changes.filter(c => c.group === g);
+    await ok(`export HOME=/home/tester; git config --global user.name T; git config --global user.email t@example.invalid; git config --global init.defaultBranch main; git config --global pull.rebase false
+      mkdir -p ${shq(G)}/simple && git init -q --bare ${shq(G + '/loin.git')} && git init -q ${shq(R)}`);
+    assert.deepEqual(await findRepos(sh, [G]), [R]); assert.deepEqual(await findRepos(sh, [R, R]), [R]); assert.deepEqual(await findRepos(sh, [G + '/simple']), []);
+    await ok(`mkdir ${shq(R + '/sous')}; ln -s ${shq(R)} ${shq(G + '/lien')}`);
+    assert.deepEqual(await findRepos(sh, [R + '/sous']), [R]); assert.deepEqual(await findRepos(sh, [G + '/lien']), [G + '/lien']);
+    const odd = "l'é $(id) *.txt";
+    await ok(`cd ${shq(R)} && printf 'un\\n' > ${shq(odd)} && printf 'x' > autre.txt && printf 'v' > sous/v`);
+    assert.deepEqual((await short()).sort(), ['work:U:' + odd, 'work:U:autre.txt', 'work:U:sous/v'].sort());
+    await ok(stageScript(R, (await pick('work')).filter(c => c.path === odd))); // pas autre.txt, malgré « * »
+    assert.deepEqual((await pick('index')).map(c => c.path), [odd]);
+    await ok(unstageScript(R, await pick('index'))); assert.equal((await pick('index')).length, 0); // avant tout commit
+    await ok(commitScript(R, "- l'été\n\n$(id) `x`", await pick('work'))); assert.deepEqual(await short(), []);
+    assert.equal(await ok(git(R, 'log', '-1', '--format=%B')), "- l'été\n\n$(id) `x`\n\n");
+    await ok(`cd ${shq(R)} && printf 'deux\\n' >> ${shq(odd)} && git add . && printf 'trois\\n' >> ${shq(odd)} && git mv autre.txt neuf.txt && rm sous/v`);
+    assert.equal(await ok(showScript(R, 'HEAD', odd)), 'un\n'); assert.equal(await ok(showScript(R, 'index', odd)), 'un\ndeux\n'); assert.notEqual((await sh.run(showScript(R, 'HEAD', 'absent'))).code, 0);
+    assert.deepEqual((await short()).sort(), ['index:M:' + odd, 'index:R:neuf.txt', 'work:D:sous/v', 'work:M:' + odd].sort());
+    await ok(unstageScript(R, (await pick('index')).filter(c => c.letter === 'R'))); assert.deepEqual((await short()).filter(x => /autre|neuf/.test(x)).sort(), ['work:D:autre.txt', 'work:U:neuf.txt']);
+    await ok(commitScript(R, 'deux', await pick('work')));
+    await ok(`${git(R, 'remote', 'add', 'origin', G + '/loin.git')} && ${git(R, 'push', '-u', '--', 'origin', 'refs/heads/main')} && git clone -q ${shq(G + '/loin.git')} ${shq(R2)}`);
+    assert.equal((await state()).upstream, 'origin/main');
+    await ok(`cd ${shq(R2)} && echo B > neuf.txt && git commit -qam B && git push -q; cd ${shq(R)} && echo A > neuf.txt && echo n > n && git add n && git commit -qam A`); assert.equal((await state()).ahead, 1);
+    assert.match((await sh.run(git(R, 'push'))).err, /rejected/);
+    const avant = (await ok(git(R, 'rev-parse', 'HEAD^'))).trim(); assert.deepEqual(await changedSince(sh, R, avant), [{ letter: 'A', path: 'n' }, { letter: 'M', path: 'neuf.txt' }]);
+    const p = await sh.run(git(R, 'pull')); assert.notEqual(p.code, 0); assert.match(p.out.toString(), /CONFLICT/); assert.deepEqual(await short(), ['merge:!:neuf.txt']); assert.deepEqual(await withMarkers(sh, R, await pick('merge')), ['neuf.txt']); assert.equal((await state()).behind, 1);
+    await ok(`cd ${shq(R)} && echo AB > neuf.txt && echo m > n && git add n`); await ok(unstageScript(R, await pick('index'))); await ok(`test -f ${shq(R + '/.git/MERGE_HEAD')}`); // fusion conservée
+    assert.deepEqual(await withMarkers(sh, R, await pick('merge')), []); assert(await merging(sh, R));
+    await ok(stageScript(R, await pick('merge'))); await ok(commitScript(R, 'fusion')); await ok(git(R, 'push')); assert.equal((await state()).ahead, 0);
+    assert(!await merging(sh, R));
+    // Conflit résolu en gardant sa version : rien ne diffère du dernier commit, mais la fusion reste à valider.
+    await ok(`cd ${shq(R2)} && git pull -q && echo C > neuf.txt && git commit -qam C && git push -q; cd ${shq(R)} && echo D > neuf.txt && git commit -qam D`); assert.notEqual((await sh.run(git(R, 'pull'))).code, 0);
+    await ok(git(R, 'checkout', '--ours', '--', 'neuf.txt')); await ok(stageScript(R, await pick('merge'))); assert.equal((await short()).filter(x => !x.startsWith('work:U')).length, 0); assert(await merging(sh, R));
+    await ok(commitScript(R, 'ours')); assert(!await merging(sh, R)); assert.equal((await ok(git(R, 'log', '-1', '--format=%P'))).trim().split(' ').length, 2);
+    await ok(git(R, 'config', 'status.showUntrackedFiles', 'no')); await ok(`touch ${shq(R + '/caché')}`); assert(!(await short()).some(x => x.includes('caché')));
+    // Un hook garde ses propres motifs, et reçoit les noms ajoutés tels quels.
+    await ok(`cd ${shq(R)} && printf '#!/bin/sh\\ngit diff --cached --name-only -- "*.md" > .git/vu\\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit && echo m > lu.md && git add lu.md`);
+    await ok(commitScript(R, 'hook')); assert.equal(await ok(`cat ${shq(R + '/.git/vu')}`), 'lu.md\n');
+    // Une sortie trop grosse échoue sans faire échouer la commande suivante.
+    const [gros, apres] = await Promise.allSettled([sh.run('head -c 70000000 /dev/zero'), ok('echo suite')]); assert.equal(gros.status, 'rejected'); assert.deepEqual(apres, { status: 'fulfilled', value: 'suite\n' });
+    // Rien n'attend une saisie, et une sortie binaire ou d'erreur reste intacte.
+    const auth = await sh.run(`git -c credential.helper= -c 'url.http://127.0.0.1:9/.insteadOf=x:' ls-remote x:a; false`); assert.equal(auth.code, 1);
+    assert(needsTerminal("fatal: could not read Username for 'https://x': terminal prompts disabled")); assert(needsTerminal('git@x: Permission denied (publickey).')); assert(!needsTerminal('! [rejected] main -> main'));
+    const bin = await sh.run(`printf '\\0\\377\\n'; echo raté >&2; cat; exit 7`); assert.deepEqual([bin.code, [...bin.out], bin.err], [7, [0, 255, 10], 'raté']);
+    // Une seule connexion ; arrêtée, la suivante la rouvre.
+    const [a, b] = await Promise.all([ok('echo $PPID'), ok('echo $PPID')]); assert.equal(a, b);
+    const long = sh.run('sleep 30'); setTimeout(() => sh.close(), 300); await assert.rejects(long); assert(!sh.alive); assert.notEqual(await ok('echo $PPID'), a);
+    sh.close();
   });
   await step('ProxyJump', async () => assert.equal(await (await pool.get('rebond')).realpath('.'), '/home/tester'));
   await step('mot de passe : erreur, reprise, mémoire', async () => {
