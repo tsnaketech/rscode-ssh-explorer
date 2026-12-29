@@ -48,7 +48,7 @@ Nothing is installed on the server: there is no `.vscode-server` equivalent. On 
 
 - In RSCode on Windows, the folders of a `.code-workspace` can be reordered by dragging. The order is kept on your machine; the original file is not changed. Elsewhere they appear as one folder that groups them. With several folders, the file's settings are applied there too, and are read again each time you open the workspace from the original file or from the Remote Explorer.
 - Tasks: only `shell` and `process` tasks of the `.code-workspace` file, not those of `tasks.json`. `${workspaceFolder}` is the only variable replaced, and problem matchers are ignored.
-- Links in terminals: relative names are resolved from the current folder of the shell. This needs a Linux server and a terminal opened in a folder. Elsewhere (tasks, connection without a folder), only full paths and `~/…` work. Inside `tmux` or after `sudo -i`, the folder of the first shell is used. `ls some/folder` lists names without their folder: they are not links.
+- Links in terminals: relative names are resolved from the current folder of the shell. In the output of a task, they are resolved from the folder of the task. This needs a Linux server and a terminal opened in a folder or by a task. Elsewhere, only full paths and `~/…` work. Inside `tmux` or after `sudo -i`, the folder of the first shell is used. `ls some/folder` lists names without their folder: they are not links.
 - Language extensions, Git and debuggers do not run on the server. Use the remote terminal.
 - The built-in Search view does not cover remote folders. Run `SSH: Search in Remote Files…`.
 - Files are rewritten in place to keep permissions and links. If the connection drops during a save, save again.

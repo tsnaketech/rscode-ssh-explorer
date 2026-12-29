@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+
+- Fixed: Ctrl+click on a relative file name did nothing in a terminal opened by a workspace task.
+
 ## 0.5.5
 
 - New: in a remote terminal, Ctrl+click (Cmd+click on macOS) a file name to open the file, at the right line for `file:12:3`.
