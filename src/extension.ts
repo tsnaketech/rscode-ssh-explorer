@@ -15,6 +15,7 @@ import { findWorkspaces, parseVirtual, planWindow, rootPath, rootsFile, virtualL
 import { parsePort, PORTS_SCRIPT, portsReader, servedBy, type Listening } from './ports';
 import { PortsView, type Action, type Row } from './portsView';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
+import { Scm } from './scm';
 
 /** Consigne pour la fenêtre suivante : se connecter à `host`, ou rester en local s'il est vide. */
 interface Pending { host: string; at: number }
@@ -62,6 +63,8 @@ export function activate(ctx: vscode.ExtensionContext) {
   });
 
   const provider = new Provider(pool);
+  const scm = new Scm(pool, provider, s => out.appendLine(s), rscode);
+  const scanGit = () => scm.scan().catch(e => out.appendLine(`Git : ${e instanceof Error ? e.message : e}`));
   const recents = () => ctx.globalState.get<Recent[]>('recents', []);
   const setRecents = async (r: Recent[]) => { await ctx.globalState.update('recents', r); changed.fire(undefined); };
   /** Fichiers .code-workspace trouvés sur chaque hôte à la dernière connexion. */
@@ -122,6 +125,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       autoPorts.add(h);
       watchPorts(h).catch(fail);
       autoTasks(h).catch(fail);
+      void scanGit();
       for (const x of cfg().get<unknown[]>('forwardOnConnect', [])) {
         const p = parsePort(String(x));
         if (p && forwards.some(f => f.host === h && f.local === p.local)) continue; // a survécu à la coupure
@@ -353,7 +357,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     for (const f of forwards.filter(f => f.host === host)) f.proc.kill();
     for (const [term, h] of terminals) if (h === host) term.dispose();
     await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(x => mine((x.input as { uri?: vscode.Uri } | undefined)?.uri)));
-    autoPorts.delete(host); watchers.get(host)?.kill();
+    autoPorts.delete(host); watchers.get(host)?.kill(); scm.close(host);
     for (const m of [watchers, listening, skip]) m.delete(host);
     portsView.refresh();
     if (session === host) session = undefined;
@@ -727,16 +731,16 @@ export function activate(ctx: vscode.ExtensionContext) {
     },
   };
 
-  const cmd = (id: string, f: (n?: any) => unknown) => vscode.commands.registerCommand('sshRscode.' + id, async (n?: any) => { try { await f(n); } catch (e) { fail(e); } });
+  const cmd = (id: string, f: (n?: any, ...more: any[]) => unknown) => vscode.commands.registerCommand('sshRscode.' + id, async (n?: any, ...more: any[]) => { try { await f(n, ...more); } catch (e) { fail(e); } });
   const timer = setInterval(() => {
-    if (vscode.window.state.focused) void provider.poll(vscode.workspace.textDocuments.map(d => d.uri).filter(u => u.scheme === SCHEME));
+    if (vscode.window.state.focused) { void provider.poll(vscode.workspace.textDocuments.map(d => d.uri).filter(u => u.scheme === SCHEME)); void scm.tick(); }
   }, 8000);
 
   ctx.subscriptions.push(
-    out, bar, new vscode.Disposable(() => overrides.forEach(d => d.dispose())), decorate, vscode.window.registerFileDecorationProvider(decorations), changed, askpass, pool, new vscode.Disposable(() => clearInterval(timer)),
+    out, bar, new vscode.Disposable(() => overrides.forEach(d => d.dispose())), decorate, vscode.window.registerFileDecorationProvider(decorations), changed, askpass, scm, pool, new vscode.Disposable(() => clearInterval(timer)),
     vscode.workspace.registerFileSystemProvider(SCHEME, provider, { isCaseSensitive: true }),
     vscode.window.registerTreeDataProvider('sshRscode.hosts', tree), vscode.window.registerWebviewViewProvider('sshRscode.ports', portsView),
-    vscode.window.onDidChangeActiveTextEditor(status), vscode.workspace.onDidChangeWorkspaceFolders(() => { status(); heal().catch(fail); }),
+    vscode.window.onDidChangeActiveTextEditor(status), vscode.workspace.onDidChangeWorkspaceFolders(() => { status(); heal().catch(fail); void scanGit(); }),
     vscode.workspace.onDidSaveTextDocument(d => { if (d.uri.fsPath === vscode.Uri.file(configFile()).fsPath) changed.fire(undefined); }),
     vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('sshRscode')) changed.fire(undefined); }),
     cmd('menu', menu), cmd('connect', n => connect(n, 'reuse')), cmd('connectNew', n => connect(n, 'new')), cmd('openFolder', browse),
@@ -746,7 +750,9 @@ export function activate(ctx: vscode.ExtensionContext) {
     cmd('terminal', n => terminal(n)), cmd('localTerminal', () => localTerminal()),
     cmd('sameHost', () => { const name = currentHost(); return name ? connect({ k: 'host', host: { name } }, 'new') : connect(undefined, 'new'); }),
     cmd('settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${ctx.extension.id}`)), cmd('search', search), cmd('forward', forward), cmd('runTask', pickTask),
-    vscode.workspace.onDidGrantWorkspaceTrust(() => { const h = currentHost(); if (h && pool.connected(h)) autoTasks(h).catch(fail); }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => { const h = currentHost(); if (h && pool.connected(h)) autoTasks(h).catch(fail); void scanGit(); }),
+    cmd('gitCommit', a => scm.commit(a)), cmd('gitPull', a => scm.pull(a)), cmd('gitPush', a => scm.push(a)), cmd('gitRefresh', () => scm.scan()),
+    cmd('gitStage', (...a) => scm.stage(true, a)), cmd('gitUnstage', (...a) => scm.stage(false, a)),
     cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => { changed.fire(undefined); for (const h of new Set([...hosts().map(h => h.name), currentHost()])) if (h && pool.connected(h)) void scan(h); }),
     cmd('disconnect', disconnect), cmd('reconnect', () => reconnect()),
     cmd('forget', n => setRecents(recents().filter(r => r.host !== n?.r?.host || r.path !== n?.r?.path))), cmd('log', () => out.show()),

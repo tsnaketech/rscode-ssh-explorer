@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {
@@ -173,6 +173,42 @@
         "command": "sshRscode.settings",
         "title": "%cmd.settings%",
         "category": "SSH"
+      },
+      {
+        "command": "sshRscode.gitCommit",
+        "title": "%cmd.gitCommit%",
+        "category": "SSH",
+        "icon": "$(check)"
+      },
+      {
+        "command": "sshRscode.gitPull",
+        "title": "%cmd.gitPull%",
+        "category": "SSH",
+        "icon": "$(repo-pull)"
+      },
+      {
+        "command": "sshRscode.gitPush",
+        "title": "%cmd.gitPush%",
+        "category": "SSH",
+        "icon": "$(repo-push)"
+      },
+      {
+        "command": "sshRscode.gitRefresh",
+        "title": "%cmd.gitRefresh%",
+        "category": "SSH",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sshRscode.gitStage",
+        "title": "%cmd.gitStage%",
+        "category": "SSH",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sshRscode.gitUnstage",
+        "title": "%cmd.gitUnstage%",
+        "category": "SSH",
+        "icon": "$(remove)"
       }
     ],
     "menus": {
@@ -239,6 +275,76 @@
         {
           "command": "sshRscode.forget",
           "when": "false"
+        },
+        {
+          "command": "sshRscode.gitCommit",
+          "when": "sshRscode.git"
+        },
+        {
+          "command": "sshRscode.gitPull",
+          "when": "sshRscode.git"
+        },
+        {
+          "command": "sshRscode.gitPush",
+          "when": "sshRscode.git"
+        },
+        {
+          "command": "sshRscode.gitRefresh",
+          "when": "sshRscode.git"
+        },
+        {
+          "command": "sshRscode.gitStage",
+          "when": "false"
+        },
+        {
+          "command": "sshRscode.gitUnstage",
+          "when": "false"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "sshRscode.gitCommit",
+          "when": "scmProvider == rssh-git",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sshRscode.gitPull",
+          "when": "scmProvider == rssh-git",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sshRscode.gitPush",
+          "when": "scmProvider == rssh-git",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sshRscode.gitRefresh",
+          "when": "scmProvider == rssh-git",
+          "group": "navigation@4"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "sshRscode.gitStage",
+          "when": "scmProvider == rssh-git && scmResourceGroup =~ /^(work|merge)$/",
+          "group": "inline"
+        },
+        {
+          "command": "sshRscode.gitUnstage",
+          "when": "scmProvider == rssh-git && scmResourceGroup == index",
+          "group": "inline"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "sshRscode.gitStage",
+          "when": "scmProvider == rssh-git && scmResourceGroup == work",
+          "group": "inline"
+        },
+        {
+          "command": "sshRscode.gitUnstage",
+          "when": "scmProvider == rssh-git && scmResourceGroup == index",
+          "group": "inline"
         }
       ]
     },

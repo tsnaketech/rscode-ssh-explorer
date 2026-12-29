@@ -11,6 +11,7 @@ Original code, not affiliated with RSCode or Microsoft. [Lire en français](READ
 - **Remote Explorer** view with your `~/.ssh/config` hosts, and under each one its workspaces and recent folders. Connected hosts are green.
 - Open, edit, create, rename and delete remote files.
 - Remote terminal, text search and port forwarding.
+- Source Control for the Git repositories on the server.
 - Keys, SSH agent, `ProxyJump`, `Include` and `known_hosts` are handled by `ssh` itself.
 - English and French.
 
@@ -36,9 +37,15 @@ In a remote terminal, Ctrl+click (Cmd+click on macOS) a file name, for example i
 
 The tasks of a `.code-workspace` file run on the server, in terminals with their name, icon and color. Those with `"runOn": "folderOpen"` start once you are connected, if the workspace is trusted. You are asked first, once per workspace and again if these tasks change. In your user settings, `task.allowAutomaticTasks` set to `on` or `off` answers for every workspace; the editor ignores it in a workspace file. For the others: `SSH: Run Workspace Task…`.
 
+## Source Control
+
+The repositories of the open folders, and those directly inside them, appear in the Source Control view. Click a file to compare it, stage it with `+`, then commit, pull or push with the buttons above the message. If nothing is staged, you are asked whether to commit all changes. You are also asked before committing while a file has unsaved changes, and before staging a file that still has conflict markers.
+
+`git` runs on the server, with its configuration and credentials there, and only in a trusted workspace: a repository can run programs of its own. The view is read again when you save, when you return to the window and about every 8 seconds. It uses one more SSH connection.
+
 ## Requirements
 
-`ssh` on your machine, and SFTP enabled on the server (the OpenSSH default).
+`ssh` on your machine, and SFTP enabled on the server (the OpenSSH default). Source Control also needs Git 2.11 or later and a POSIX shell on the server.
 
 ## Files created
 
@@ -49,7 +56,8 @@ Nothing is installed on the server: there is no `.vscode-server` equivalent. On 
 - In RSCode on Windows, the folders of a `.code-workspace` can be reordered by dragging. The order is kept on your machine; the original file is not changed. Elsewhere they appear as one folder that groups them. With several folders, the file's settings are applied there too, and are read again each time you open the workspace from the original file or from the Remote Explorer.
 - Tasks: only `shell` and `process` tasks of the `.code-workspace` file, not those of `tasks.json`. `${workspaceFolder}` is the only variable replaced, and problem matchers are ignored.
 - Links in terminals: relative names are resolved from the current folder of the shell. In the output of a task, they are resolved from the folder of the task. This needs a Linux server and a terminal opened in a folder or by a task. Elsewhere, only full paths and `~/…` work. Inside `tmux` or after `sudo -i`, the folder of the first shell is used. `ls some/folder` lists names without their folder: they are not links.
-- Language extensions, Git and debuggers do not run on the server. Use the remote terminal.
+- Language extensions and debuggers do not run on the server. Use the remote terminal.
+- Source Control: no branches, history, stash or discarding of changes. If Git asks for a password or a key passphrase, the action fails: run it in the remote terminal. Commits from others show after a pull only. In RSCode, changed lines are not marked in the editor margin, which it does for local files only.
 - The built-in Search view does not cover remote folders. Run `SSH: Search in Remote Files…`.
 - Files are rewritten in place to keep permissions and links. If the connection drops during a save, save again.
 - Passwords stay in memory only. They are asked again when a folder opens and reused by terminals; a key avoids this.

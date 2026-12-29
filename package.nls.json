@@ -30,5 +30,11 @@
   "config.detectPorts": "Ports opened on the server (Linux).",
   "config.detectPorts.forward": "List them, and forward those opened after connecting.",
   "config.detectPorts.list": "List them only.",
-  "config.detectPorts.off": "Do not look for them."
+  "config.detectPorts.off": "Do not look for them.",
+  "cmd.gitCommit": "Git: Commit",
+  "cmd.gitPull": "Git: Pull",
+  "cmd.gitPush": "Git: Push",
+  "cmd.gitRefresh": "Git: Refresh",
+  "cmd.gitStage": "Stage Changes",
+  "cmd.gitUnstage": "Unstage Changes"
 }

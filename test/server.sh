@@ -9,6 +9,7 @@ case "${1:-start}" in
 stop) kill "$(cat $D/pid)"; exit ;;
 esac
 command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] || { echo "Installez openssh-server et openssh-client." >&2; exit 1; }
+command -v git >/dev/null || { echo "Installez git." >&2; exit 1; }
 id tester >/dev/null 2>&1 || useradd -m -s /bin/bash tester
 echo "tester:pa ss'w0rd" | chpasswd
 mkdir -p /run/sshd $D
