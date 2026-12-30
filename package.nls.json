@@ -46,5 +46,8 @@
   "config.portsAttributes.openPreview": "Open a preview in the editor.",
   "config.portsAttributes.silent": "Show nothing.",
   "config.portsAttributes.ignore": "Do not forward the port automatically.",
-  "config.portsAttributes.protocol": "Protocol used to open the port. HTTPS by default for 443 and 8443."
+  "config.portsAttributes.protocol": "Protocol used to open the port. HTTPS by default for 443 and 8443.",
+  "cmd.openInTerminal": "Open in Integrated Terminal",
+  "cmd.download": "Download…",
+  "cmd.gitHistory": "Git: View File History"
 }

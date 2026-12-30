@@ -140,5 +140,14 @@
   "Open with HTTP": "Ouvrir en HTTP",
   "Open with HTTPS": "Ouvrir en HTTPS",
   "Forward the port and open": "Rediriger le port et ouvrir",
-  "Not in use on the server": "Non utilisé sur le serveur"
+  "Not in use on the server": "Non utilisé sur le serveur",
+  "History: {0}": "Historique : {0}",
+  "No commit for {0}.": "Aucun commit pour {0}.",
+  "Select a remote file or folder in the Explorer.": "Sélectionnez un fichier ou un dossier distant dans l'Explorateur.",
+  "Download to…": "Télécharger vers…",
+  "Download Here": "Télécharger ici",
+  "Downloading…": "Téléchargement…",
+  "Not downloaded": "Non téléchargé",
+  "Not downloaded (unreadable, special files or links to folders): {0}": "Non téléchargés (illisibles, fichiers spéciaux ou liens vers des dossiers) : {0}",
+  "Downloaded to {0}": "Téléchargé dans {0}"
 }

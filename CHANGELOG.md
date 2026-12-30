@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- New in the Explorer's right-click menu, for remote files and folders: **Open in Integrated Terminal**, **Download…** and **Git: View File History**.
+
 ## 0.6.2
 
 - New: all forwarded ports of a host share one SSH connection, instead of one each.

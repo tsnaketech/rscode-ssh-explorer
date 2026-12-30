@@ -45,6 +45,12 @@ All the forwarded ports of a host share one connection (`ssh -D`). While it is o
 
 In a remote terminal, Ctrl+click (Cmd+click on macOS) a file name, for example in the output of `ls`, to open the file. `file:12:3` opens at that line and column. On an address such as `http://localhost:3000`, the port is forwarded first.
 
+## Right-click in the Explorer
+
+- **Open in Integrated Terminal** opens a remote terminal in the folder, or in the folder of the file.
+- **Download…** copies the selected files and folders to a folder of your machine. Nothing is overwritten: a name already taken gets a number. Links to folders are skipped.
+- **Git: View File History** lists the last 200 commits of a file or folder, then shows what the one you pick changed. It stops where a file was renamed.
+
 ## Workspace tasks
 
 The tasks of a `.code-workspace` file run on the server, in terminals with their name, icon and color. Those with `"runOn": "folderOpen"` start once you are connected, if the workspace is trusted. You are asked first, once per workspace and again if these tasks change. In your user settings, `task.allowAutomaticTasks` set to `on` or `off` answers for every workspace; the editor ignores it in a workspace file. For the others: `SSH: Run Workspace Task…`.
@@ -69,7 +75,7 @@ Nothing is installed on the server: there is no `.vscode-server` equivalent. On 
 - Tasks: only `shell` and `process` tasks of the `.code-workspace` file, not those of `tasks.json`. `${workspaceFolder}` is the only variable replaced, and problem matchers are ignored.
 - Links in terminals: relative names are resolved from the current folder of the shell. In the output of a task, they are resolved from the folder of the task. This needs a Linux server and a terminal opened in a folder or by a task. Elsewhere, only full paths and `~/…` work. Inside `tmux` or after `sudo -i`, the folder of the first shell is used. `ls some/folder` lists names without their folder: they are not links.
 - Language extensions and debuggers do not run on the server. Use the remote terminal.
-- Source Control: no branches, history, stash or discarding of changes. If Git asks for a password or a key passphrase, the action fails: run it in the remote terminal. Commits from others show after a pull only. In RSCode, changed lines are not marked in the editor margin, which it does for local files only.
+- Source Control: no branches, stash or discarding of changes. If Git asks for a password or a key passphrase, the action fails: run it in the remote terminal. Commits from others show after a pull only. In RSCode, changed lines are not marked in the editor margin, which it does for local files only.
 - The built-in Search view does not cover remote folders. Run `SSH: Search in Remote Files…`.
 - Files are rewritten in place to keep permissions and links. If the connection drops during a save, save again.
 - Passwords stay in memory only. They are asked again when a folder opens and reused by terminals; a key avoids this.
