@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {
@@ -209,6 +209,21 @@
         "title": "%cmd.gitUnstage%",
         "category": "SSH",
         "icon": "$(remove)"
+      },
+      {
+        "command": "sshRscode.openInTerminal",
+        "title": "%cmd.openInTerminal%",
+        "category": "SSH"
+      },
+      {
+        "command": "sshRscode.download",
+        "title": "%cmd.download%",
+        "category": "SSH"
+      },
+      {
+        "command": "sshRscode.gitHistory",
+        "title": "%cmd.gitHistory%",
+        "category": "SSH"
       }
     ],
     "menus": {
@@ -299,6 +314,18 @@
         {
           "command": "sshRscode.gitUnstage",
           "when": "false"
+        },
+        {
+          "command": "sshRscode.openInTerminal",
+          "when": "false"
+        },
+        {
+          "command": "sshRscode.download",
+          "when": "false"
+        },
+        {
+          "command": "sshRscode.gitHistory",
+          "when": "false"
         }
       ],
       "scm/title": [
@@ -345,6 +372,23 @@
           "command": "sshRscode.gitUnstage",
           "when": "scmProvider == rssh-git && scmResourceGroup == index",
           "group": "inline"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "sshRscode.openInTerminal",
+          "when": "resourceScheme == rssh",
+          "group": "navigation@30"
+        },
+        {
+          "command": "sshRscode.download",
+          "when": "resourceScheme == rssh",
+          "group": "5b_importexport@10"
+        },
+        {
+          "command": "sshRscode.gitHistory",
+          "when": "resourceScheme == rssh && sshRscode.git",
+          "group": "git"
         }
       ]
     },

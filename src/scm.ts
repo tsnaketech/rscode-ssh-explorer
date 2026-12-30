@@ -2,12 +2,12 @@
 import { posix } from 'node:path';
 import * as vscode from 'vscode';
 import type { Pool } from './connection';
-import { changedSince, commitScript, findRepos, git, merging, needsTerminal, parseStatus, Shell, showScript, stageScript, statusScript, unstageScript, withMarkers, type Change, type Result, type Status } from './git';
+import { changedBy, changedSince, commitScript, findRepos, git, history, merging, needsTerminal, parseStatus, Shell, showScript, stageScript, statusScript, unstageScript, withMarkers, type Change, type Result, type Status } from './git';
 import { t } from './i18n';
 import { hostOf, SCHEME, toUri, type Provider } from './provider';
 import { parseVirtual } from './workspace';
 
-/** Contenu d'un fichier dans le dernier commit (`HEAD`), dans l'index (`index`) ou absent (`empty`), selon la requête. */
+/** Contenu d'un fichier dans un commit (`HEAD`, son numéro, ou celui-ci suivi de `^` pour le précédent), dans l'index (`index`) ou absent (`empty`), selon la requête. */
 const ORIGINAL = 'rssh-git';
 /** Au-delà, le panneau serait illisible et lent. */
 const SHOWN = 5000;
@@ -119,13 +119,13 @@ export class Scm implements vscode.Disposable {
   private of(host: string, path: string) {
     return this.repos.filter(r => r.host === host && path.startsWith(r.root.replace(/\/$/, '') + '/')).sort((a, b) => b.root.length - a.root.length)[0];
   }
-  private at = (host: string, path: string, ref: 'HEAD' | 'index' | 'empty') => toUri(host, path).with({ scheme: ORIGINAL, query: ref });
+  private at = (host: string, path: string, ref: string) => toUri(host, path).with({ scheme: ORIGINAL, query: ref });
 
   private async original(u: vscode.Uri): Promise<string> {
     if (u.query === 'empty') return '';
     const host = hostOf(u), r = this.of(host, u.path);
     if (!r) throw new Error(t('No Git repository for {0}', u.path));
-    const x = await this.shell(host).run(showScript(r.root, u.query === 'HEAD' ? 'HEAD' : 'index', posix.relative(r.root, u.path)));
+    const x = await this.shell(host).run(showScript(r.root, /^(HEAD|[0-9a-f]{40,64}\^?)$/.test(u.query) ? u.query : 'index', posix.relative(r.root, u.path)));
     if (x.code) throw new Error(x.err);
     return x.out.toString();
   }
@@ -293,6 +293,22 @@ export class Scm implements vscode.Disposable {
       const T = vscode.FileChangeType, list = await changedSince(sh, r.root, before).catch(() => []);
       this.provider.changed(list.slice(0, SHOWN).map(f => ({ type: f.letter === 'A' ? T.Created : f.letter === 'D' ? T.Deleted : T.Changed, uri: this.uri(r.host, posix.join(r.root, f.path)) })));
     }
+  }
+
+  /** Commits d'un fichier ou d'un dossier, puis les différences de celui qui est choisi. */
+  async history(u: vscode.Uri) {
+    const host = hostOf(u), path = await this.provider.real(u), r = path && this.of(host, path + '/');
+    if (!r) throw new Error(t('No Git repository for {0}', path ?? u.path));
+    const sh = this.shell(host), rel = posix.relative(r.root, path), title = t('History: {0}', rel || posix.basename(r.root));
+    const commits = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, () => history(sh, r.root, rel));
+    if (!commits.length) return void vscode.window.showInformationMessage(t('No commit for {0}.', path));
+    const c = (await vscode.window.showQuickPick(commits.map(c => ({ label: c.subject, description: `${c.author}, ${c.ago}`, detail: c.hash.slice(0, 8), c })), { title, matchOnDescription: true, matchOnDetail: true }))?.c;
+    if (!c) return;
+    const files = (await changedBy(sh, r.root, c.hash, rel)).map(f => ({ label: f.path, description: label(f.letter), f }));
+    const f = (files.length > 1 ? await vscode.window.showQuickPick(files, { title: c.subject }) : files[0])?.f;
+    if (!f) return;
+    const abs = posix.join(r.root, f.path);
+    await vscode.commands.executeCommand('vscode.diff', this.at(host, abs, f.letter === 'A' ? 'empty' : c.hash + '^'), this.at(host, abs, f.letter === 'D' ? 'empty' : c.hash), `${posix.basename(abs)} (${c.hash.slice(0, 8)})`);
   }
 
   dispose() { clearTimeout(this.soon); this.shells.forEach(s => s.close()); this.repos.forEach(r => r.sc.dispose()); this.own.forEach(d => d.dispose()); }

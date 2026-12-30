@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { Askpass } from './askpass';
 import { decodeHost, defaultConfig, destination, encodeHost, readHosts, shq, type Host } from './config';
 import { Pool, sshArgs, type Settings } from './connection';
+import { download } from './download';
 import { setTranslator, t } from './i18n';
 import { fileLinks, markShell, shellCwd, shellPid, type FileLink } from './links';
 import { readTasks, taskCommand, type Run } from './tasks';
@@ -449,12 +450,14 @@ export function activate(ctx: vscode.ExtensionContext) {
   };
   async function terminal(n?: Node, where?: 'split' | 'editor', quiet = false) {
     const c = await context(n);
-    if (!c) return;
+    return c && openTerminal(c.host, c.path, where, quiet);
+  }
+  async function openTerminal(host: string, dir?: string, where?: 'split' | 'editor', quiet = false) {
     const active = vscode.window.activeTerminal;
     const location = where === 'editor' ? vscode.TerminalLocation.Editor : where === 'split' && active ? { parentTerminal: active } : undefined;
     const id = randomUUID();
-    const term = await sshTerminal(c.host, c.path && `cd ${shq(c.path)} && ${markShell(id)} && exec "\${SHELL:-/bin/sh}" -l`, { location });
-    if (c.path) shells.set(term, { id });
+    const term = await sshTerminal(host, dir && `cd ${shq(dir)} && ${markShell(id)} && exec "\${SHELL:-/bin/sh}" -l`, { location });
+    if (dir) shells.set(term, { id });
     term.show(quiet);
     return term;
   }
@@ -541,6 +544,38 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (terminals.has(term) || Date.now() < localUntil || term.state.isInteractedWith || 'pty' in o || o.name || o.hideFromUser) return;
     if (Date.now() - tasksAt > 5000) spare = await terminal(undefined, undefined, quiet);
     term.dispose();
+  }
+
+  // --- Clic droit dans l'Explorateur ----------------------------------------
+  /** Adresse de l'élément cliqué. RSCode donne file:///x pour rssh://hôte/x, sauf pour une racine (explorer_actions.rs) : le dossier ouvert qui le contient dit l'hôte. */
+  function clicked(u?: vscode.Uri): vscode.Uri {
+    const inside = (f: vscode.Uri) => (u!.path + '/').startsWith(f.path.replace(/\/$/, '') + '/');
+    const at = !u ? undefined : u.scheme === SCHEME ? u : folders().map(f => f.uri).filter(f => f.scheme === SCHEME && inside(f)).sort((a, b) => b.path.length - a.path.length)[0]?.with({ path: u.path });
+    if (!at) throw new Error(t('Select a remote file or folder in the Explorer.'));
+    return at;
+  }
+  async function terminalAt(u?: vscode.Uri) {
+    const at = clicked(u), p = await provider.real(at);
+    if (!p) return terminal(); // dossier virtuel d'un workspace
+    await openTerminal(hostOf(at), (await provider.stat(at)).type & vscode.FileType.Directory ? p : path.posix.dirname(p));
+  }
+  async function downloadFiles(u?: vscode.Uri, all?: vscode.Uri[]) {
+    const items: Recent[] = [];
+    for (const at of (all && all.length > 1 ? all : [u]).map(clicked)) {
+      const host = hostOf(at), p = await provider.real(at), file = parseVirtual(at.path)?.file;
+      items.push(...(p ? [{ host, path: p }] : file ? (await provider.folders(host, file)).map(f => ({ host, path: f.path })) : []));
+    }
+    const home = path.join(os.homedir(), 'Downloads');
+    const to = (await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: t('Download to…'), openLabel: t('Download Here'), defaultUri: vscode.Uri.file(fs.existsSync(home) ? home : os.homedir()) }))?.[0];
+    if (!to) return;
+    const skipped: string[] = [];
+    const done = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Downloading…'), cancellable: true }, async (p, tok) => {
+      for (const i of items) skipped.push(...await download(await pool.get(i.host), i.path, to.fsPath, () => tok.isCancellationRequested, message => p.report({ message })));
+      return !tok.isCancellationRequested;
+    });
+    for (const s of skipped) out.appendLine(`${t('Not downloaded')}: ${s}`);
+    if (skipped.length) void vscode.window.showWarningMessage(t('Not downloaded (unreadable, special files or links to folders): {0}', skipped.length), t('Show Log')).then(a => a && out.show());
+    else if (done) void vscode.window.showInformationMessage(t('Downloaded to {0}', to.fsPath));
   }
 
   async function search(n?: Node) {
@@ -825,6 +860,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     vscode.workspace.onDidGrantWorkspaceTrust(() => { const h = currentHost(); if (h && pool.connected(h)) autoTasks(h).catch(fail); void scanGit(); }),
     cmd('gitCommit', a => scm.commit(a)), cmd('gitPull', a => scm.pull(a)), cmd('gitPush', a => scm.push(a)), cmd('gitRefresh', () => scm.scan()),
     cmd('gitStage', (...a) => scm.stage(true, a)), cmd('gitUnstage', (...a) => scm.stage(false, a)),
+    cmd('openInTerminal', terminalAt), cmd('download', downloadFiles), cmd('gitHistory', u => scm.history(clicked(u))),
     cmd('addHost', addHost), cmd('openConfig', openConfig), cmd('refresh', () => { changed.fire(undefined); for (const h of new Set([...hosts().map(h => h.name), currentHost()])) if (h && pool.connected(h)) void scan(h); }),
     cmd('disconnect', disconnect), cmd('reconnect', () => reconnect()),
     cmd('forget', n => setRecents(recents().filter(r => r.host !== n?.r?.host || r.path !== n?.r?.path))), cmd('log', () => out.show()),

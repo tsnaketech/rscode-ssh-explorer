@@ -20,6 +20,7 @@ Use `pnpm`, never `npm`.
 - `src/ports.ts`: ports in use on the server, settings by port; `src/portsView.ts`: the Ports tab (webview, server text through `textContent` only; its menu and inputs are drawn in the page, because RSCode hides a webview under any editor menu or input)
 - `src/provider.ts`: file system for `rssh://`
 - `src/links.ts`: file names in remote terminals (Ctrl+click), current folder of the shell
+- `src/download.ts`: copies remote files and folders to the local disk, never over an existing file
 - `src/git.ts`: Git on the server through one open shell per host; `src/scm.ts`: the Source Control view
 - `src/tasks.ts`: tasks of a `.code-workspace` file, turned into remote commands
 - `src/workspace.ts`: `.code-workspace` files and windows RSCode cannot read

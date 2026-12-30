@@ -11,7 +11,8 @@ import { editorServer, localUrls, parsePort, parsePorts, portAttributes, PORTS_S
 import { freePort, Tunnels } from '../src/tunnel';
 import { readTasks, taskCommand } from '../src/tasks';
 import { Flag, isDir, isLink } from '../src/sftp';
-import { changedSince, commitScript, findRepos, git, merging, needsTerminal, parseStatus, Shell, showScript, stageScript, statusScript, unstageScript, withMarkers, type Change } from '../src/git';
+import { download, localName } from '../src/download';
+import { changedBy, changedSince, commitScript, findRepos, git, history, merging, needsTerminal, parseStatus, Shell, showScript, stageScript, statusScript, unstageScript, withMarkers, type Change } from '../src/git';
 import { candidates, fileLinks, markShell, shellCwd, shellPid } from '../src/links';
 
 const step = async (n: string, f: () => unknown) => { try { await f(); console.log('ok   ' + n); } catch (e) { console.log('FAIL ' + n, e); process.exitCode = 1; } };
@@ -146,6 +147,29 @@ async function main() {
       type('cd sous; echo chan""ge\n'); await until('change'); assert.deepEqual(await paths('a.txt b.txt'), [B + '/t2/sous/b.txt']);
     });
     await run('t2', 'echo a.txt', async (paths, _, until) => { await until('fin 0'); assert.deepEqual(await paths('a.txt'), [B + '/t2/a.txt']); });
+  });
+  await step('téléchargement : noms sûrs, rien d’écrasé, liens et fichiers illisibles', async () => {
+    for (const [a, b] of [['a.txt', 'a.txt'], ['..\\..\\x', '..-..-x'], ['.. ', '---'], ['a:b?', 'a-b-'], ['NUL', '_NUL'], ['com1.txt', '_com1.txt'], ['nul .x', '_nul .x'], ['console', 'console']]) assert.equal(localName(a, true), b);
+    assert.equal(localName('../x', false), '..-x'); assert.equal(localName('a:b', false), 'a:b');
+    const D = '/home/tester/dl', to = fs.mkdtempSync('/tmp/dl-'), s = await pool.get('Cle');
+    await pool.exec('Cle', `rm -rf ${D}; mkdir -p ${D}/sous/vide && cd ${D} && printf un > a.txt && printf deux > 'sous/é b.txt' && head -c 300000 /dev/zero > gros && ln -s .. boucle && ln -s a.txt lien && ln -s absent mort && mkfifo tube && printf x > secret && chmod 0 secret`);
+    const get = (p: string, stop = () => false) => download(s, p, to, stop, () => {});
+    assert.deepEqual((await get(D)).sort(), ['boucle', 'mort', 'secret', 'tube'].map(x => `${D}/${x}`));
+    assert.deepEqual(fs.readdirSync(to + '/dl').sort(), ['a.txt', 'gros', 'lien', 'sous']); assert.deepEqual(fs.readdirSync(to + '/dl/sous').sort(), ['vide', 'é b.txt'].sort());
+    assert.equal(fs.readFileSync(to + '/dl/sous/é b.txt', 'utf8'), 'deux'); assert.equal(fs.statSync(to + '/dl/gros').size, 300000);
+    fs.writeFileSync(to + '/a.txt', 'local'); await get(D + '/a.txt'); await get(D + '/sous');
+    assert.equal(fs.readFileSync(to + '/a.txt', 'utf8'), 'local'); assert.equal(fs.readFileSync(to + '/a (2).txt', 'utf8'), 'un');
+    await get(D, () => true); assert(!fs.existsSync(to + '/dl (2)'));
+    await assert.rejects(download(s, D + '/a.txt', to + '/absent', () => false, () => {}), /ENOENT/);
+  });
+  await step('git : historique d’un fichier et d’un dossier', async () => {
+    const R = '/home/tester/histo', sh = new Shell(pool, 'Cle');
+    await pool.exec('Cle', `rm -rf ${R}; mkdir -p ${R}/d && cd ${R} && git init -q && git config user.name T && git config user.email t@t && printf 1 > 'd/[a]' && printf 1 > b && git add -A && git commit -qm 'un' && printf 2 > 'd/[a]' && git commit -qam 'deux $(x)' && rm b && git commit -qam trois`);
+    const l = await history(sh, R, 'd/[a]'); assert.deepEqual(l.map(c => c.subject), ['deux $(x)', 'un']); assert.equal(l[0].author, 'T'); assert.match(l[0].hash, /^[0-9a-f]{40}$/);
+    const all = await history(sh, R, ''); assert.deepEqual(all.map(c => c.subject), ['trois', 'deux $(x)', 'un']); assert.deepEqual((await history(sh, R, 'd')).length, 2); assert.deepEqual(await history(sh, R, 'absent'), []);
+    assert.deepEqual(await changedBy(sh, R, all[2].hash, ''), [{ letter: 'A', path: 'b' }, { letter: 'A', path: 'd/[a]' }]); assert.deepEqual(await changedBy(sh, R, all[0].hash, ''), [{ letter: 'D', path: 'b' }]); assert.deepEqual(await changedBy(sh, R, all[2].hash, 'd'), [{ letter: 'A', path: 'd/[a]' }]);
+    const show = async (ref: string) => (await sh.run(showScript(R, ref, 'd/[a]'))).out.toString(); assert.equal(await show(l[0].hash), '2'); assert.equal(await show(l[0].hash + '^'), '1'); assert.equal(await show('index'), '2');
+    sh.close();
   });
   await step('git : lecture de l’état', () => {
     const z = (...l: string[]) => l.join('\0') + '\0';

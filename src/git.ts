@@ -121,13 +121,33 @@ export async function withMarkers(sh: Shell, root: string, l: Change[]): Promise
 }
 /** Une fusion attend son commit, même si son résultat ne change rien au dernier. */
 export const merging = async (sh: Shell, root: string) => (await sh.run(git(root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'))).code === 0;
-/** Contenu d'un fichier dans le dernier commit ou dans l'index, avec les conversions du dossier de travail. */
-export const showScript = (root: string, ref: 'HEAD' | 'index', path: string) => git(root, 'cat-file', '--filters', (ref === 'HEAD' ? 'HEAD:' : ':0:') + path);
+/** Contenu d'un fichier dans un commit ou dans l'index, avec les conversions du dossier de travail. */
+export const showScript = (root: string, ref: string, path: string) => git(root, 'cat-file', '--filters', (ref === 'index' ? ':0' : ref) + ':' + path);
 
 /** Fichiers du dossier de travail qui diffèrent de `commit` : lettre de Git et chemin. */
 export async function changedSince(sh: Shell, root: string, commit: string): Promise<{ letter: string; path: string }[]> {
-  const f = (await sh.run(git(root, 'diff', '--name-status', '--no-renames', '-z', commit, '--'))).out.toString().split('\0');
+  return nameStatus((await sh.run(git(root, 'diff', '--name-status', '--no-renames', '-z', commit, '--'))).out);
+}
+function nameStatus(out: Buffer): { letter: string; path: string }[] {
+  const f = out.toString().split('\0');
   return f.flatMap((letter, i) => (i % 2 || !f[i + 1] ? [] : [{ letter, path: f[i + 1] }]));
+}
+
+export interface Commit { hash: string; author: string; ago: string; subject: string }
+/** Derniers commits qui touchent `path`, fichier ou dossier relatif à la racine. */
+// shortcut: 200 commits, sans suivre un fichier renommé (--follow) ; à revoir si l'historique paraît trop court.
+export async function history(sh: Shell, root: string, path: string): Promise<Commit[]> {
+  const x = await sh.run(git(root, '--literal-pathspecs', 'log', '--max-count=200', '--no-merges', '-z', '--format=%H%x00%an%x00%ar%x00%s', '--', path || '.'));
+  if (x.code) throw new Error(x.err);
+  const f = x.out.toString().split('\0'), l: Commit[] = [];
+  for (let i = 0; i + 3 < f.length; i += 4) l.push({ hash: f[i], author: f[i + 1], ago: f[i + 2], subject: f[i + 3] });
+  return l;
+}
+/** Fichiers de `path` changés par un commit. */
+export async function changedBy(sh: Shell, root: string, hash: string, path: string) {
+  const x = await sh.run(git(root, '--literal-pathspecs', 'diff-tree', '-r', '-z', '--root', '--no-commit-id', '--name-status', '--no-renames', hash, '--', path || '.'));
+  if (x.code) throw new Error(x.err);
+  return nameStatus(x.out);
 }
 
 /** Git ou `ssh` réclame une saisie que seul un terminal permet. */
