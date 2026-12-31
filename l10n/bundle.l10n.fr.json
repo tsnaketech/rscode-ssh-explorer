@@ -26,6 +26,8 @@
   "Connecting to {0}…": "Connexion à {0}…",
   "Select a folder or type a full path": "Choisissez un dossier ou tapez un chemin complet",
   "Open this folder": "Ouvrir ce dossier",
+  "Add this folder": "Ajouter ce dossier",
+  "{0} is already in the workspace.": "{0} est déjà dans le workspace.",
   "{0} is not a folder.": "{0} n'est pas un dossier.",
   "Search in {0}": "Rechercher dans {0}",
   "Exact text, case-insensitive": "Texte exact, sans tenir compte de la casse",

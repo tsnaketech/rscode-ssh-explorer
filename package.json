@@ -2,7 +2,7 @@
   "name": "rscode-ssh-explorer",
   "displayName": "%name%",
   "description": "%description%",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "tsnaketech",
   "license": "MIT",
   "engines": {

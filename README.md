@@ -17,7 +17,7 @@ Original code, not affiliated with RSCode or Microsoft. [Lire en français](READ
 
 ## Connecting and disconnecting
 
-Connecting opens no folder. Pick one later with the usual **Open Folder** button in the Explorer: while connected, it browses the server.
+Connecting opens no folder. Pick one later with the usual **Open Folder** button in the Explorer: while connected, it browses the server, and so does **Add Folder to Workspace**.
 
 `.code-workspace` files in your remote home folder (up to three levels deep) are listed under the host in the Remote Explorer, and stay there after you disconnect. **Refresh** looks for new ones while connected.
 
