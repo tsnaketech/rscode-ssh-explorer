@@ -2,7 +2,7 @@
 // Sous Windows, il reçoit de vraies racines par un fichier local (voir rootsFile). Ailleurs, un workspace à plusieurs
 // dossiers est présenté comme un seul dossier virtuel qui les regroupe :
 //   /.rssh-workspace/<chemin du fichier en hexadécimal>/<nom>/<dossier>/…
-import { posix } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { decodeHost, encodeHost } from './config';
 import type { Pool } from './connection';
 
@@ -87,6 +87,12 @@ export function rootsFile(host: string, list: Folder[], old: string | undefined,
   const folders = [...list].sort((a, b) => rank(a) - rank(b)).map(f => ({ name: f.name, uri: `rssh://${encodeHost(host)}+${Buffer.from(f.path).toString('hex')}/${kept.get(f) ?? spare.shift()}:/` }));
   // Les dossiers locaux ajoutés à la main restent.
   return JSON.stringify({ ...ws, folders: [...folders, ...entries.filter(f => !/^rssh:/i.test(f?.uri ?? ''))] }, null, 2) + '\n';
+}
+
+/** Dossiers locaux d'un .code-workspace en chemins absolus : relatifs, ils se perdraient dans une copie rangée ailleurs que `dir`. */
+export function absoluteFolders(text: string, dir: string): string {
+  const ws = parseJsonc(text);
+  return JSON.stringify({ ...ws, folders: ws.folders.map((f: any) => typeof f?.path === 'string' ? { ...f, path: resolve(dir, f.path) } : f) });
 }
 
 export type Virtual = { file?: string; folder?: string; rest: string };

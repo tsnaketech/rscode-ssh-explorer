@@ -26,6 +26,7 @@
   "Connecting to {0}…": "Connexion à {0}…",
   "Select a folder or type a full path": "Choisissez un dossier ou tapez un chemin complet",
   "Open this folder": "Ouvrir ce dossier",
+  "The clipboard is in use by another program. Try again.": "Le presse-papiers est utilisé par un autre programme. Réessayez.",
   "Add this folder": "Ajouter ce dossier",
   "{0} is already in the workspace.": "{0} est déjà dans le workspace.",
   "{0} is not a folder.": "{0} n'est pas un dossier.",

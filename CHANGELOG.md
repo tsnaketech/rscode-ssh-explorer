@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Fixed: while connected, **Copy Path** failed in the right-click menu of a tab, for local files too (since 0.7.1).
+- Fixed: in RSCode on Windows, the keyboard shortcut of **Copy Path** gave a Windows path for a remote file outside the open folders.
+- Fixed: **Add Folder to Workspace** could lose the local folders of a workspace file saved elsewhere.
+- Fixed: **Copy Path** now shows an error when the clipboard is busy or the server does not answer, instead of leaving or copying a wrong path.
+
 ## 0.7.1
 
 - Fixed: while connected, **Add Folder to Workspace** browsed your machine instead of the server.
