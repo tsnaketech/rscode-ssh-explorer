@@ -5,7 +5,8 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { Askpass } from '../src/askpass';
 import { decodeHost, destination, encodeHost, readHosts, shq } from '../src/config';
-import { findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, TASKS, virtualList, virtualPath } from '../src/workspace';
+import { absoluteFolders, findWorkspaces, named, parseVirtual, planWindow, readFolders, rootPath, rootsFile, sshRemoteHost, TASKS, virtualList, virtualPath } from '../src/workspace';
+import { hostLine, locate, picked } from '../src/copy';
 import { Pool } from '../src/connection';
 import { editorServer, localUrls, parsePort, parsePorts, portAttributes, PORTS_SCRIPT, portsReader, servedBy, type Listening } from '../src/ports';
 import { freePort, Tunnels } from '../src/tunnel';
@@ -58,6 +59,25 @@ async function main() {
     const a = make({ settings: { mine: 1, both: 1 } }, { settings: { both: 2 }, tasks });
     assert.deepEqual(a.settings, { mine: 1, both: 2 }); assert.deepEqual(a[TASKS], tasks); assert.equal(a.tasks, undefined);
     assert.deepEqual(make(a), a); assert.deepEqual(make(a, a), a); assert.equal(make(a, {})[TASKS], undefined);
+  });
+  await step('Copy Path : menus, onglets, hôte', () => {
+    const u = (scheme: string, authority: string, path: string) => ({ scheme, authority, path, toString: () => `${scheme}://${authority}${path}` });
+    const a = u('file', '', '/opt/app/a'), b = u('file', '', '/opt/app/b'), other = u('file', '', '/opt/app/c');
+    assert.deepEqual(picked(a, [a, b]), [a, b]); assert.deepEqual(picked(a, [b, other]), [a]); assert.deepEqual(picked(a), [a]);
+    assert.deepEqual(picked(a, { groupId: 0, editorIndex: 1 }), [a]); assert.deepEqual(picked(undefined), []); assert.deepEqual(picked({} as typeof a), []);
+    const real = (x?: { authority: string; path: string }) => x && (x.authority.includes('+') ? rootPath(x.authority, x.path) : x.path);
+    const one = [u('rssh', 'srv', '/opt/app')], hex = (p: string) => 'srv+' + Buffer.from(p).toString('hex');
+    const many = [u('rssh', hex('/opt'), '/z:/'), u('rssh', hex('/opt/app'), '/y:/'), u('file', '', '/c:/local')];
+    assert.equal(locate(a, one)?.authority, 'srv'); assert.equal(real(locate(a, one)), '/opt/app/a');
+    assert.equal(real(locate(u('file', '', '/y:/d/a'), many)), '/opt/app/d/a'); assert.equal(real(locate(many[0], many)), '/opt');
+    assert.equal(locate(u('file', '', '/c:/local/x'), many), undefined); assert.equal(locate(u('file', '', '/opt/application'), one), undefined);
+    assert.equal(real(hostLine('\\\\srv\\etc\\hosts', 'srv')), '/etc/hosts'); assert.equal(real(hostLine(`\\\\${hex('/opt')}\\z:\\é a.txt`, 'srv')), '/opt/é a.txt');
+    assert.equal(hostLine('\\\\nas\\part\\x', 'srv'), undefined); assert.equal(hostLine('\\home\\x', 'srv'), undefined); assert.equal(hostLine('\\\\srv\\x'), undefined);
+    assert.ok(hostLine(`\\\\${encodeHost('Srv:22')}\\x`, 'Srv:22'));
+  });
+  await step('ajout de dossier : dossiers locaux gardés', () => {
+    const ws = JSON.parse(absoluteFolders('{ "folders": [{"uri":"rssh://srv+2f/z:/"},{"path":"../projets/x","name":"x"},{"path":"/abs"}], "settings": {"a":1} }', '/bureau/ws'));
+    assert.deepEqual(ws, { folders: [{ uri: 'rssh://srv+2f/z:/' }, { path: '/bureau/projets/x', name: 'x' }, { path: '/abs' }], settings: { a: 1 } });
   });
   await step('fenêtres : RSCode repris, WSL et conteneurs intacts', () => {
     const f = (scheme: string, authority: string, path: string, fsPath = path) => ({ scheme, authority, path, fsPath, name: path.split('/').pop()! });

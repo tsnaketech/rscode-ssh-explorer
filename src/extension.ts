@@ -12,7 +12,8 @@ import { download } from './download';
 import { setTranslator, t } from './i18n';
 import { fileLinks, markShell, shellCwd, shellPid, type FileLink } from './links';
 import { readTasks, taskCommand, type Run } from './tasks';
-import { findWorkspaces, named, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
+import { hostLine, locate, picked } from './copy';
+import { absoluteFolders, findWorkspaces, named, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
 import { editorServer, localUrls, parsePort, portAttributes, PORTS_SCRIPT, portsReader, servedBy, type Listening } from './ports';
 import { PortsView, type Action, type Row } from './portsView';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
@@ -106,9 +107,9 @@ export function activate(ctx: vscode.ExtensionContext) {
     'workbench.action.files.openFileFolder': () => browse(),
     addRootFolder: addFolder, // menus Fichier et clic droit
     'workbench.action.addRootFolder': addFolder, // palette
-    copyFilePath: (u, all) => copyPath(false, u, all),
-    copyRelativeFilePath: (u, all) => copyPath(true, u, all),
-    'workbench.action.files.copyPathOfActiveFile': () => { const u = (vscode.window.tabGroups.activeTabGroup.activeTab?.input as { uri?: vscode.Uri } | undefined)?.uri; return u && copyPath(false, u); },
+    copyFilePath: (u, all) => copyPath(false, picked(u, all)),
+    copyRelativeFilePath: (u, all) => copyPath(true, picked(u, all)),
+    'workbench.action.files.copyPathOfActiveFile': () => { const u = (vscode.window.tabGroups.activeTabGroup.activeTab?.input as { uri?: vscode.Uri } | undefined)?.uri; return u && copyPath(false, [u]); },
     'workbench.action.terminal.new': () => terminal(),
     'workbench.action.terminal.split': () => terminal(undefined, 'split'),
     'workbench.action.createTerminalEditor': () => terminal(undefined, 'editor'),
@@ -263,7 +264,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!list.length) return openFolder({ host, path: p }, 'reuse');
     const name = path.posix.basename((ws ?? mine[0].uri).path, '.code-workspace');
     // Le fichier de la fenêtre garde ses réglages, ses tâches et ses dossiers locaux.
-    await openFolder({ host, path: virtualList(name, named([...list, { path: p }])) }, 'reuse', undefined, rooted ? await fs.promises.readFile(ws.fsPath, 'utf8') : undefined);
+    await openFolder({ host, path: virtualList(name, named([...list, { path: p }])) }, 'reuse', undefined, rooted ? absoluteFolders(await fs.promises.readFile(ws.fsPath, 'utf8'), path.dirname(ws.fsPath)) : undefined);
   }
 
   /** Un seul dossier : on l'ouvre. Plusieurs : un dossier virtuel les réunit (voir workspace.ts). */
@@ -575,12 +576,11 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   // --- Clic droit dans l'Explorateur ----------------------------------------
-  /** Adresse de l'élément cliqué. RSCode donne file:///x pour rssh://hôte/x, sauf pour une racine (explorer_actions.rs) : le dossier ouvert qui le contient dit l'hôte. */
+  /** Adresse distante de l'élément cliqué (voir locate). */
   function clicked(u?: vscode.Uri): vscode.Uri {
-    const inside = (f: vscode.Uri) => (u!.path + '/').startsWith(f.path.replace(/\/$/, '') + '/');
-    const at = !u ? undefined : u.scheme === SCHEME ? u : folders().map(f => f.uri).filter(f => f.scheme === SCHEME && inside(f)).sort((a, b) => b.path.length - a.path.length)[0]?.with({ path: u.path });
+    const at = u && locate(u, folders().map(f => f.uri));
     if (!at) throw new Error(t('Select a remote file or folder in the Explorer.'));
-    return at;
+    return vscode.Uri.from(at);
   }
   /** Sous Windows, une écriture se perd sans erreur si un autre programme tient le presse-papiers : on vérifie. */
   async function toClipboard(text: string) {
@@ -589,10 +589,10 @@ export function activate(ctx: vscode.ExtensionContext) {
       await new Promise(ok => setTimeout(ok, 50));
       if (await vscode.env.clipboard.readText() === text) return;
     }
+    throw new Error(t('The clipboard is in use by another program. Try again.'));
   }
   /** « Copy Path » et « Copy Relative Path » : RSCode sous Windows copie \home\x, z:\x ou \\hôte\home\x, ou rien. */
-  async function copyPath(relative: boolean, u?: vscode.Uri, all?: vscode.Uri[]) {
-    let uris = u?.path ? (all?.some(x => x.toString() === u.toString()) ? all : [u]) : [];
+  async function copyPath(relative: boolean, uris: vscode.Uri[]) {
     if (!uris.length) {
       // Au clavier, seul l'éditeur connaît la sélection de l'Explorateur : on part de ce qu'il copie.
       const before = await vscode.env.clipboard.readText();
@@ -604,14 +604,14 @@ export function activate(ctx: vscode.ExtensionContext) {
         text = await vscode.env.clipboard.readText();
       }
       if (!text) return toClipboard(before);
-      uris = text.split(/\r?\n/).map(l => vscode.Uri.file(l));
+      uris = text.split(/\r?\n/).map(l => { const r = hostLine(l, currentHost()); return r ? vscode.Uri.from({ scheme: SCHEME, ...r }) : vscode.Uri.file(l); });
     }
     const lines = await Promise.all(uris.map(async x => {
-      let at = x, real: string | undefined;
-      try { at = clicked(x); real = await provider.real(at); } catch { /* fichier local */ }
+      let at = x;
+      try { at = clicked(x); } catch { /* fichier local */ }
       const f = relative && vscode.workspace.getWorkspaceFolder(at);
       if (f) return path.posix.relative(f.uri.path, at.path) || '.';
-      return real ?? (at.scheme === SCHEME ? shown(at.path) : at.fsPath);
+      return at.scheme === SCHEME ? await provider.real(at) ?? shown(at.path) : at.fsPath;
     }));
     await toClipboard(lines.join('\n'));
   }
