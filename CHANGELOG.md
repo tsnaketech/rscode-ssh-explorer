@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Fixed: while connected, **Add Folder to Workspace** browsed your machine instead of the server.
+- Fixed: in RSCode on Windows, **Copy Path** and **Copy Relative Path** gave a Windows path for remote files (`\home\me` or `z:\…`).
+
 ## 0.7.0
 
 - New in the Explorer's right-click menu, for remote files and folders: **Open in Integrated Terminal**, **Download…** and **Git: View File History**.

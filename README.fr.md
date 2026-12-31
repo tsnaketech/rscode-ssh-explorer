@@ -21,7 +21,7 @@ Il faut `ssh` sur votre poste et SFTP activé sur le serveur (c'est le cas par d
 
 ## Connexion et déconnexion
 
-Se connecter n'ouvre aucun dossier. Choisissez-le ensuite avec le bouton **Open Folder** habituel de l'Explorateur : tant que vous êtes connecté, il parcourt le serveur.
+Se connecter n'ouvre aucun dossier. Choisissez-le ensuite avec le bouton **Open Folder** habituel de l'Explorateur : tant que vous êtes connecté, il parcourt le serveur, comme **Add Folder to Workspace**.
 
 Les fichiers `.code-workspace` de votre dossier personnel distant (trois niveaux au plus) sont listés sous l'hôte dans l'Explorateur distant, et y restent après la déconnexion. **Actualiser** en cherche de nouveaux tant que vous êtes connecté.
 

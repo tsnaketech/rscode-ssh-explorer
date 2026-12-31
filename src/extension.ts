@@ -12,7 +12,7 @@ import { download } from './download';
 import { setTranslator, t } from './i18n';
 import { fileLinks, markShell, shellCwd, shellPid, type FileLink } from './links';
 import { readTasks, taskCommand, type Run } from './tasks';
-import { findWorkspaces, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
+import { findWorkspaces, named, parseVirtual, planWindow, rootPath, rootsFile, virtualList, virtualPath } from './workspace';
 import { editorServer, localUrls, parsePort, portAttributes, PORTS_SCRIPT, portsReader, servedBy, type Listening } from './ports';
 import { PortsView, type Action, type Row } from './portsView';
 import { hostOf, Provider, SCHEME, toUri } from './provider';
@@ -101,16 +101,21 @@ export function activate(ctx: vscode.ExtensionContext) {
    * raccourcis) agissent sur le serveur au lieu de l'ordinateur local.
    */
   const overrides = new Map<string, vscode.Disposable>();
-  const remoteCommands: Record<string, () => unknown> = {
+  const remoteCommands: Record<string, (...args: any[]) => unknown> = {
     'workbench.action.files.openFolder': () => browse(),
     'workbench.action.files.openFileFolder': () => browse(),
+    addRootFolder: addFolder, // menus Fichier et clic droit
+    'workbench.action.addRootFolder': addFolder, // palette
+    copyFilePath: (u, all) => copyPath(false, u, all),
+    copyRelativeFilePath: (u, all) => copyPath(true, u, all),
+    'workbench.action.files.copyPathOfActiveFile': () => { const u = (vscode.window.tabGroups.activeTabGroup.activeTab?.input as { uri?: vscode.Uri } | undefined)?.uri; return u && copyPath(false, u); },
     'workbench.action.terminal.new': () => terminal(),
     'workbench.action.terminal.split': () => terminal(undefined, 'split'),
     'workbench.action.createTerminalEditor': () => terminal(undefined, 'editor'),
     'workbench.action.terminal.toggleTerminal': () => ([...terminals.values()].includes(currentHost()!) ? builtin('workbench.action.terminal.toggleTerminal') : terminal()),
     'workbench.action.terminal.newWithProfile': pickTerminal,
   };
-  const override = (id: string) => overrides.set(id, vscode.commands.registerCommand(id, async () => { try { await remoteCommands[id](); } catch (e) { fail(e); } }));
+  const override = (id: string) => overrides.set(id, vscode.commands.registerCommand(id, async (...a) => { try { await remoteCommands[id](...a); } catch (e) { fail(e); } }));
   /** Exécute la commande d'origine de l'éditeur, sans notre remplacement. */
   async function builtin(id: string) {
     const had = overrides.get(id);
@@ -172,14 +177,14 @@ export function activate(ctx: vscode.ExtensionContext) {
     return (r as { host?: string } | undefined)?.host;
   }
 
-  /** `local` : propose aussi de revenir au sélecteur de l'ordinateur, comme « Show Local » dans VS Code. */
-  async function pickFolder(host: string, local = false): Promise<string | undefined> {
+  /** `local` : ouvre le sélecteur de l'ordinateur, proposé en plus, comme « Show Local » dans VS Code. */
+  async function pickFolder(host: string, local?: () => unknown, accept = t('Open this folder')): Promise<string | undefined> {
     const sftp = await link(host);
     let dir = await sftp.realpath('.');
     for (;;) {
       const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { go?: string; open?: string; local?: boolean }>();
       qp.title = `${host}: ${dir}`; qp.placeholder = t('Select a folder or type a full path'); qp.busy = true;
-      const head = [{ label: '$(check) ' + t('Open this folder'), description: dir, open: dir, alwaysShow: true }, ...(dir === '/' ? [] : [{ label: '$(arrow-up) ..', go: path.posix.dirname(dir) }]), ...(local ? [{ label: '$(device-desktop) ' + t('Show Local'), local: true }] : [])];
+      const head = [{ label: '$(check) ' + accept, description: dir, open: dir, alwaysShow: true }, ...(dir === '/' ? [] : [{ label: '$(arrow-up) ..', go: path.posix.dirname(dir) }]), ...(local ? [{ label: '$(device-desktop) ' + t('Show Local'), local: true }] : [])];
       let items: (vscode.QuickPickItem & { go?: string; open?: string; local?: boolean })[] = head;
       qp.items = items;
       provider.readDirectory(toUri(host, dir)).then(l => {
@@ -190,7 +195,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       const r = await new Promise<{ go?: string; open?: string; local?: boolean } | undefined>(ok => { qp.onDidAccept(() => ok(qp.selectedItems[0])); qp.onDidHide(() => ok(undefined)); qp.show(); });
       qp.dispose();
       if (!r) return undefined;
-      if (r.local) { await vscode.commands.executeCommand('vscode.openFolder'); return undefined; }
+      if (r.local) { await local!(); return undefined; }
       if (r.go) { dir = r.go; continue; }
       const p = r.open!.length > 1 ? r.open!.replace(/\/$/, '') : r.open!;
       const st = await provider.stat(toUri(host, p));
@@ -201,24 +206,24 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   async function remember(r: Recent) { await setRecents([r, ...recents().filter(x => x.host !== r.host || x.path !== r.path)].slice(0, 30)); }
 
-  /** RSCode sous Windows : fichier local dont les racines se réordonnent à la souris. Undefined pour un dossier ordinaire. */
-  async function rootsUri(r: Recent, source?: string): Promise<vscode.Uri | undefined> {
+  /** RSCode sous Windows : fichier local dont les racines se réordonnent à la souris. Undefined pour un dossier ordinaire. `current` : fichier de la fenêtre, à compléter. */
+  async function rootsUri(r: Recent, source?: string, current?: string): Promise<vscode.Uri | undefined> {
     const v = parseVirtual(r.path);
     if (!rscode || process.platform !== 'win32' || !v?.file || v.folder) return;
     if (!v.file.startsWith('[')) source = (await (await link(r.host)).readFile(v.file)).toString();
     const list = await provider.folders(r.host, v.file);
     const dir = path.join(ctx.globalStorageUri.fsPath, 'workspaces', createHash('sha256').update(r.host + '\0' + v.file).digest('hex').slice(0, 16));
     const file = path.join(dir, path.posix.basename(r.path).replace(/[<>:"\\|?*\x00-\x1f]/g, '-') + '.code-workspace');
-    const old = await fs.promises.readFile(file, 'utf8').catch(e => { if (e.code === 'ENOENT') return undefined; throw e; });
+    const old = current ?? await fs.promises.readFile(file, 'utf8').catch(e => { if (e.code === 'ENOENT') return undefined; throw e; });
     const text = rootsFile(r.host, list, old, l => !fs.existsSync(l + ':\\'), source);
     if (!text) return;
     await fs.promises.mkdir(dir, { recursive: true });
-    if (text !== old) await fs.promises.writeFile(file, text);
+    if (current || text !== old) await fs.promises.writeFile(file, text);
     return vscode.Uri.file(file);
   }
 
-  async function openFolder(r: Recent, how: 'reuse' | 'new', source?: string) {
-    const roots = await rootsUri(r, source);
+  async function openFolder(r: Recent, how: 'reuse' | 'new', source?: string, current?: string) {
+    const roots = await rootsUri(r, source, current);
     await remember(r);
     await ctx.workspaceState.update('session', undefined);
     // Lu par la fenêtre qui s'ouvre : ce dossier vient d'être demandé, elle se connecte sans question.
@@ -232,11 +237,34 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (n?.k === 'recent') return openFolder(n.r, 'reuse');
     if (n?.k === 'workspace') return openWorkspace(n.host, n.file, 'reuse');
     const host = n?.k === 'host' ? n.host.name : currentHost() ?? await pickHost();
-    const p = host && await pickFolder(host, true);
+    const p = host && await pickFolder(host, () => vscode.commands.executeCommand('vscode.openFolder'));
     if (p) await openFolder({ host, path: p }, 'reuse');
   }
 
   const folders = () => vscode.workspace.workspaceFolders ?? [];
+
+  /**
+   * « Add Folder to Workspace » : rouvre la fenêtre avec un dossier du serveur en plus. Pas de
+   * `updateWorkspaceFolders` : une seconde racine rssh:// ordinaire fait planter RSCode.
+   * shortcut: hors RSCode sous Windows, les tâches du .code-workspace distant ne suivent pas ; à reprendre si on les demande.
+   */
+  async function addFolder() {
+    const host = currentHost();
+    if (!host) return;
+    const mine = folders().filter(f => f.uri.scheme === SCHEME && hostOf(f.uri) === host), ws = vscode.workspace.workspaceFile;
+    const rooted = ws?.scheme === 'file' && mine.some(f => rootPath(f.uri.authority, f.uri.path));
+    const p = await pickFolder(host, rooted ? () => builtin('workbench.action.addRootFolder') : undefined, t('Add this folder'));
+    if (!p) return;
+    const list = (await Promise.all(mine.map(async f => {
+      const v = parseVirtual(f.uri.path);
+      return v?.file && !v.folder ? provider.folders(host, v.file) : [{ name: f.name, path: (await provider.real(f.uri))! }];
+    }))).flat();
+    if (list.some(f => f.path === p)) return void vscode.window.showInformationMessage(t('{0} is already in the workspace.', p));
+    if (!list.length) return openFolder({ host, path: p }, 'reuse');
+    const name = path.posix.basename((ws ?? mine[0].uri).path, '.code-workspace');
+    // Le fichier de la fenêtre garde ses réglages, ses tâches et ses dossiers locaux.
+    await openFolder({ host, path: virtualList(name, named([...list, { path: p }])) }, 'reuse', undefined, rooted ? await fs.promises.readFile(ws.fsPath, 'utf8') : undefined);
+  }
 
   /** Un seul dossier : on l'ouvre. Plusieurs : un dossier virtuel les réunit (voir workspace.ts). */
   async function openWorkspace(host: string, file: string, how: 'reuse' | 'new') {
@@ -553,6 +581,39 @@ export function activate(ctx: vscode.ExtensionContext) {
     const at = !u ? undefined : u.scheme === SCHEME ? u : folders().map(f => f.uri).filter(f => f.scheme === SCHEME && inside(f)).sort((a, b) => b.path.length - a.path.length)[0]?.with({ path: u.path });
     if (!at) throw new Error(t('Select a remote file or folder in the Explorer.'));
     return at;
+  }
+  /** Sous Windows, une écriture se perd sans erreur si un autre programme tient le presse-papiers : on vérifie. */
+  async function toClipboard(text: string) {
+    for (let i = 0; i < 5; i++) {
+      await vscode.env.clipboard.writeText(text);
+      await new Promise(ok => setTimeout(ok, 50));
+      if (await vscode.env.clipboard.readText() === text) return;
+    }
+  }
+  /** « Copy Path » et « Copy Relative Path » : RSCode sous Windows copie \home\x, z:\x ou \\hôte\home\x, ou rien. */
+  async function copyPath(relative: boolean, u?: vscode.Uri, all?: vscode.Uri[]) {
+    let uris = u?.path ? (all?.some(x => x.toString() === u.toString()) ? all : [u]) : [];
+    if (!uris.length) {
+      // Au clavier, seul l'éditeur connaît la sélection de l'Explorateur : on part de ce qu'il copie.
+      const before = await vscode.env.clipboard.readText();
+      await toClipboard('');
+      let text = '';
+      for (let i = 0; i < 5 && !text; i++) {
+        await builtin('copyFilePath');
+        await new Promise(ok => setTimeout(ok, 50));
+        text = await vscode.env.clipboard.readText();
+      }
+      if (!text) return toClipboard(before);
+      uris = text.split(/\r?\n/).map(l => vscode.Uri.file(l));
+    }
+    const lines = await Promise.all(uris.map(async x => {
+      let at = x, real: string | undefined;
+      try { at = clicked(x); real = await provider.real(at); } catch { /* fichier local */ }
+      const f = relative && vscode.workspace.getWorkspaceFolder(at);
+      if (f) return path.posix.relative(f.uri.path, at.path) || '.';
+      return real ?? (at.scheme === SCHEME ? shown(at.path) : at.fsPath);
+    }));
+    await toClipboard(lines.join('\n'));
   }
   async function terminalAt(u?: vscode.Uri) {
     const at = clicked(u), p = await provider.real(at);
